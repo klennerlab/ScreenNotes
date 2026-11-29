@@ -346,22 +346,22 @@ struct NoteCard: View {
                     .overlay(alignment: .trailing) { // Hinweis: hier lässt sich der Zettel verschieben
                         Image(systemName: "arrow.up.and.down.and.arrow.left.and.right")
                             .font(.system(size: 10.5, weight: .semibold))
-                            .foregroundColor(.black.opacity(hovering || note.isActive ? 0.42 : 0))
+                            .foregroundColor(.black.opacity(note.isActive ? 0.42 : 0))
                             .padding(.trailing, 10)
                             .allowsHitTesting(false)
                     }
                 HStack(spacing: 9) {
-                    if hovering || note.isActive {
+                    if note.isActive {
                         stripTool(.text, "textformat", L("Tippen – nochmal klicken für Farben"))
                         stripTool(.pen, "pencil", L("Malen – nochmal klicken für Farben"))
                     }
-                    if hovering || note.isActive || note.pinned {
+                    if note.isActive || note.pinned {
                         Button { note.pinned.toggle() } label: {
                             Image(systemName: note.pinned ? "pin.fill" : "pin")
                                 .foregroundColor(note.pinned ? Color(hex: 0xC8302E) : .black.opacity(0.5))
                         }.help(note.pinned ? L("Angepinnt: bleibt über allen Fenstern. Klick löst den Pin.") : L("Anpinnen: bleibt über allen Fenstern"))
                     }
-                    if hovering || note.isActive {
+                    if note.isActive {
                         Button { Desktop.shared.collect([note]) } label: {
                             Image(systemName: "tray.and.arrow.down")
                         }.help(L("Einsammeln: zurück in den Ordner"))
@@ -397,7 +397,7 @@ extension NoteCard {
         } else {
             Text(note.title.isEmpty ? L("Name") : note.title)
                 .font(.system(size: 10.5, weight: .semibold))
-                .foregroundColor(.black.opacity(note.title.isEmpty ? (hovering || note.isActive ? 0.22 : 0) : 0.5))
+                .foregroundColor(.black.opacity(note.title.isEmpty ? (note.isActive ? 0.22 : 0) : 0.5))
                 .lineLimit(1).truncationMode(.tail)
                 .background(GeometryReader { g in Color.clear.onAppear { nameWidth = g.size.width }
                     .onChange(of: g.size.width) { nameWidth = $0 } })
