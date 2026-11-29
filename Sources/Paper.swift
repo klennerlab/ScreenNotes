@@ -48,6 +48,7 @@ struct PaperView: View, Equatable {
     let color: Int
     let seed: UInt64
     var showStrip = true
+    var scale: CGFloat = 1
 
     var body: some View {
         let shape = PaperShape(seed: seed)
@@ -71,7 +72,7 @@ struct PaperView: View, Equatable {
                                        endPoint: .bottomTrailing)
                         if showStrip {
                             VStack(spacing: 0) {
-                                Color.black.opacity(0.028).frame(height: NoteCard.strip)
+                                Color.black.opacity(0.028).frame(height: NoteCard.strip * scale)
                                 LinearGradient(colors: [.black.opacity(0.04), .clear], startPoint: .top, endPoint: .bottom)
                                     .frame(height: 3)
                                 Spacer(minLength: 0)
@@ -131,10 +132,13 @@ func inkPath(_ pts: [CGPoint], width: CGFloat) -> Path {
 struct InkLayer: View {
     @ObservedObject var note: Note
     var interactive: Bool
+    var scale: CGFloat = 1 // Vergrößerung: Striche bleiben in Zettel-Koordinaten
     @State private var current: [CGPoint] = []
 
     var body: some View {
         Canvas { ctx, _ in
+            var ctx = ctx
+            ctx.scaleBy(x: scale, y: scale)
             let style = { (w: CGFloat) in StrokeStyle(lineWidth: w, lineCap: .round, lineJoin: .round) }
             for s in note.strokes {
                 let path = inkPath(s.points, width: s.width)
@@ -149,8 +153,9 @@ struct InkLayer: View {
         .gesture(
             DragGesture(minimumDistance: 0, coordinateSpace: .local)
                 .onChanged { v in
-                    if let last = current.last, hypot(last.x - v.location.x, last.y - v.location.y) < 1.2 { return }
-                    current.append(v.location)
+                    let pt = CGPoint(x: v.location.x / scale, y: v.location.y / scale)
+                    if let last = current.last, hypot(last.x - pt.x, last.y - pt.y) < 1.2 / scale { return }
+                    current.append(pt)
                 }
                 .onEnded { _ in
                     if !current.isEmpty {
@@ -170,6 +175,8 @@ struct InkLayer: View {
 struct NoteTextView: NSViewRepresentable {
     @Binding var text: String
     var color: NSColor
+    var font: NSFont = NoteFont.ns
+    var ident = "noteText"
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -184,12 +191,12 @@ struct NoteTextView: NSViewRepresentable {
         tv.isRichText = false
         tv.importsGraphics = false
         tv.allowsUndo = true
-        tv.font = NoteFont.ns
+        tv.font = font
         tv.textColor = color
         tv.insertionPointColor = color
         tv.textContainerInset = .zero
         tv.textContainer?.lineFragmentPadding = 0
-        tv.identifier = NSUserInterfaceItemIdentifier("noteText")
+        tv.identifier = NSUserInterfaceItemIdentifier(ident)
         tv.string = text
         return scroll
     }
@@ -199,6 +206,7 @@ struct NoteTextView: NSViewRepresentable {
         let tv = scroll.documentView as! NSTextView
         if tv.string != text { tv.string = text }
         if tv.textColor != color { tv.textColor = color; tv.insertionPointColor = color }
+        if tv.font != font { tv.font = font }
     }
 
     final class Coordinator: NSObject, NSTextViewDelegate {
@@ -276,7 +284,7 @@ struct TearOffArea: NSViewRepresentable {
 
 // MARK: - Der Zettel
 
-enum NoteMode { case desktop, pad, thumb }
+enum NoteMode { case desktop, pad, thumb, zoom }
 
 struct NoteCard: View {
     static let inset: CGFloat = 16 // Rand im Fenster für Schatten und Drehung
@@ -288,28 +296,32 @@ struct NoteCard: View {
     let mode: NoteMode
     var onTear: (() -> NSWindow?)? = nil
     var onDrop: ((NSWindow) -> Void)? = nil
+    var k: CGFloat = 1 // Vergrößerung (nur in der Lupen-Ansicht)
+    var live = true // Lupe: erst nach der Animation bearbeitbar
+    var tilt: Double = 0
 
     @State private var hovering = false
 
     private var rotation: Double {
         switch mode {
+        case .zoom: return tilt
         case .pad: return 0
         case .thumb: return note.rotation
         case .desktop: return note.isActive ? 0 : note.rotation
         }
     }
-    private var editable: Bool { mode == .pad || (mode == .desktop && note.isActive) }
+    private var editable: Bool { mode == .pad || (mode == .zoom && live) || (mode == .desktop && note.isActive) }
 
     var body: some View {
         GeometryReader { geo in
             let reserve: CGFloat = mode == .desktop ? Self.tray : 0
-            let paper = CGSize(width: max(10, geo.size.width - 2 * Self.inset),
-                               height: max(10, geo.size.height - 2 * Self.inset - reserve))
+            let paper = CGSize(width: max(10, geo.size.width - 2 * Self.inset * k),
+                               height: max(10, geo.size.height - 2 * Self.inset * k - reserve))
             ZStack(alignment: .top) {
                 ZStack(alignment: .topLeading) {
-                    PaperView(color: note.color, seed: note.seed).equatable()
+                    PaperView(color: note.color, seed: note.seed, scale: k).equatable()
                     content
-                        .padding(EdgeInsets(top: Self.strip + 4, leading: 14, bottom: 14, trailing: 14))
+                        .padding(EdgeInsets(top: (Self.strip + 4) * k, leading: 14 * k, bottom: 14 * k, trailing: 14 * k))
                     strip
                     if mode == .desktop {
                         ResizeArea()
@@ -320,7 +332,7 @@ struct NoteCard: View {
                 .frame(width: paper.width, height: paper.height)
                 .rotationEffect(.degrees(rotation))
                 .animation(.spring(response: 0.32, dampingFraction: 0.72), value: rotation)
-                .padding(.top, Self.inset + reserve)
+                .padding(.top, Self.inset * k + reserve)
 
                 if mode == .desktop, note.isActive {
                     ToolTray(note: note).padding(.top, 8)
@@ -335,21 +347,22 @@ struct NoteCard: View {
     @ViewBuilder private var content: some View {
         ZStack(alignment: .topLeading) {
             if editable {
-                NoteTextView(text: $note.text, color: Palette.inkNSColor(note.textColor))
+                NoteTextView(text: $note.text, color: Palette.inkNSColor(note.textColor),
+                             font: NoteFont.ns.withSize(NoteFont.size * k), ident: mode == .zoom ? "zoomText" : "noteText")
             } else {
                 Text(note.text)
-                    .font(Font(NoteFont.ns))
+                    .font(Font(NoteFont.ns.withSize(NoteFont.size * k)))
                     .foregroundColor(Palette.inkColor(note.textColor))
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     .clipped()
             }
-            InkLayer(note: note, interactive: editable && note.tool == .pen)
+            InkLayer(note: note, interactive: editable && note.tool == .pen, scale: k)
         }
     }
 
     @ViewBuilder private var strip: some View {
         switch mode {
-        case .thumb:
+        case .thumb, .zoom:
             EmptyView()
         case .pad:
             ZStack {

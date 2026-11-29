@@ -10,6 +10,8 @@ final class UIState: ObservableObject {
     static let shared = UIState()
     @Published var onboarding = !UserDefaults.standard.bool(forKey: "onboarded")
     @Published var lang = Lang.current
+    /// Zettel, der gerade in der Ablage vergrößert ist, und woher er „herausgezoomt“ wurde.
+    @Published var zoom: (note: Note, from: CGRect)?
 
     func setLang(_ l: Lang) {
         Lang.current = l
@@ -48,8 +50,10 @@ struct PadView: View {
                     .padding(EdgeInsets(top: 12, leading: 0, bottom: 12, trailing: 12))
             }
             .background(Desk.surface)
+            if let z = ui.zoom { ZoomView(note: z.note, from: z.from).id(z.note.id) }
             if ui.onboarding { Onboarding() }
         }
+        .coordinateSpace(name: "pad")
         .frame(minWidth: 940, minHeight: 580)
         .ignoresSafeArea()
         .id(ui.lang) // Sprache gewechselt → alles neu beschriften
@@ -256,7 +260,7 @@ struct Shelf: View {
                     }
                     .padding(.horizontal, 12).padding(.top, 4).padding(.bottom, 12)
                 }
-                Text(L("Doppelklick: auf den Desktop legen  ·  Klick auf den Namen: benennen  ·  Ziehen: in einen Ordner"))
+                Text(L("Klick: vergrößern & bearbeiten  ·  Klick auf den Namen: benennen  ·  Ziehen: in einen Ordner"))
                     .font(.system(size: 10.5)).foregroundColor(Desk.soft)
                     .frame(maxWidth: .infinity).padding(.vertical, 8)
             }
@@ -317,6 +321,7 @@ struct Shelf: View {
 struct NoteThumb: View {
     @ObservedObject var note: Note
     @ObservedObject var store = Store.shared
+    @ObservedObject var ui = UIState.shared
     var showFolder: Bool
     @State private var hovering = false
     @State private var renaming = false
@@ -331,6 +336,21 @@ struct NoteThumb: View {
                 .scaleEffect(s, anchor: .topLeading)
                 .frame(width: w, height: (note.frame.height - NoteCard.tray) * s, alignment: .topLeading)
                 .allowsHitTesting(false)
+                .opacity(ui.zoom?.note.id == note.id ? 0 : 1)
+                .overlay( // Klick: Zettel groß herausholen
+                    GeometryReader { g in
+                        Color.clear.contentShape(Rectangle())
+                            .onTapGesture { ui.zoom = (note, g.frame(in: .named("pad"))) }
+                    }
+                )
+                .overlay(alignment: .topLeading) {
+                    if hovering {
+                        Image(systemName: "plus.magnifyingglass")
+                            .font(.system(size: 11, weight: .bold)).foregroundColor(.white)
+                            .frame(width: 24, height: 24).background(Circle().fill(Color.black.opacity(0.7)))
+                            .padding(13).allowsHitTesting(false)
+                    }
+                }
                 .overlay(alignment: .topTrailing) {
                     if hovering {
                         Button {
@@ -373,7 +393,6 @@ struct NoteThumb: View {
         }
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
-        .onTapGesture(count: 2) { Desktop.shared.place([note], focus: true) }
         .onDrag { NSItemProvider(object: note.id.uuidString as NSString) }
         .contextMenu { NoteMenu(note: note) }
     }
@@ -383,6 +402,85 @@ struct NoteThumb: View {
         if !note.title.isEmpty { return note.title }
         return note.created.formatted(.dateTime.day().month(.abbreviated).year()
             .locale(Locale(identifier: Lang.current == .de ? "de_DE" : "en_US")))
+    }
+}
+
+// MARK: - Lupe: Zettel in der Ablage groß bearbeiten
+
+struct ZoomView: View {
+    @ObservedObject var note: Note
+    let from: CGRect
+    @State private var shown = false
+    @State private var live = false
+
+    var body: some View {
+        GeometryReader { geo in
+            let base = CGSize(width: note.frame.width, height: note.frame.height - NoteCard.tray)
+            let k = max(1, min(1.7, (geo.size.height - 200) / base.height, (geo.size.width - 80) / base.width))
+            let size = CGSize(width: base.width * k, height: base.height * k)
+            let start = from.width / size.width
+            ZStack {
+                Color.black.opacity(shown ? 0.32 : 0).onTapGesture { close() }
+
+                NoteCard(note: note, mode: .zoom, k: k, live: live, tilt: shown ? 0 : note.rotation)
+                    .frame(width: size.width, height: size.height)
+                    .scaleEffect(shown ? 1 : start)
+                    .offset(x: shown ? 0 : from.midX - geo.size.width / 2, y: shown ? 0 : from.midY - geo.size.height / 2)
+
+                ToolTray(note: note)
+                    .offset(y: -size.height / 2 + 2)
+                    .opacity(shown ? 1 : 0)
+
+                HStack(spacing: 8) {
+                    TextField(L("Name (optional)"), text: $note.title)
+                        .textFieldStyle(.plain).font(.system(size: 12, weight: .medium))
+                        .padding(.horizontal, 12).frame(width: 170, height: 30)
+                        .background(Capsule().fill(Color.white))
+                    if !note.onDesktop {
+                        Button { close { Desktop.shared.place([note], focus: true) } } label: {
+                            Label(L("Auf den Desktop"), systemImage: "arrow.up.right")
+                                .font(.system(size: 12, weight: .medium)).foregroundColor(Desk.ink)
+                                .padding(.horizontal, 12).frame(height: 30).background(Capsule().fill(Color.white))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    Button { close() } label: {
+                        Label(L("Fertig"), systemImage: "minus.magnifyingglass")
+                            .font(.system(size: 12, weight: .semibold)).foregroundColor(.white)
+                            .padding(.horizontal, 14).frame(height: 30).background(Capsule().fill(Color.black.opacity(0.82)))
+                    }
+                    .buttonStyle(.plain).keyboardShortcut(.cancelAction)
+                    .help(L("Zurück in die Ablage (Esc)"))
+                }
+                .offset(y: size.height / 2 + 12)
+                .opacity(shown ? 1 : 0)
+            }
+            .frame(width: geo.size.width, height: geo.size.height)
+        }
+        .onAppear {
+            withAnimation(.spring(response: 0.36, dampingFraction: 0.82)) { shown = true }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                live = true
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { focusText() }
+            }
+        }
+    }
+
+    private func focusText() {
+        guard note.tool == .text, let w = NSApp.keyWindow,
+              let tv = w.contentView?.firstSubview(withID: "zoomText") as? NSTextView else { return }
+        w.makeFirstResponder(tv)
+        tv.setSelectedRange(NSRange(location: (tv.string as NSString).length, length: 0))
+    }
+
+    private func close(then: (() -> Void)? = nil) {
+        NSApp.keyWindow?.makeFirstResponder(nil)
+        live = false
+        withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { shown = false }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.34) {
+            UIState.shared.zoom = nil
+            then?()
+        }
     }
 }
 
