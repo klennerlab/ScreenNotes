@@ -86,8 +86,8 @@ struct NoteData: Codable {
 }
 
 final class Note: ObservableObject, Identifiable {
-    /// Fenstergröße: Papier 230×230 + Rand für Schatten/Drehung + Platz für die Werkzeugleiste darüber
-    static let defaultSize = CGSize(width: 262, height: 262 + NoteCard.tray)
+    /// Fenstergröße: Papier 230×230 + Rand für Schatten/Drehung
+    static let defaultSize = CGSize(width: 262, height: 262)
 
     let id: UUID
     let created: Date
@@ -169,11 +169,12 @@ final class Store: ObservableObject {
 
         if let raw = try? Data(contentsOf: url), let lib = try? JSONDecoder().decode(Library.self, from: raw) {
             folders = lib.folders
-            // Ältere Dateien: Fenster haben oben Platz für die Werkzeugleiste bekommen
+            // Ältere Dateien auf das heutige Fensterformat bringen
             let grow: (NoteData) -> NoteData = { d in
                 var d = d
-                if lib.version < 2 { d.frame.size.height += NoteCard.tray } // v1: noch ohne Leisten-Platz
-                else if lib.version == 2 { d.frame.origin.y += NoteCard.tray } // v2: Leiste war unten, jetzt oben
+                // v2/v3 hatten im Fenster 38 pt Platz für die Leiste (unten bzw. oben) – die ist jetzt ein eigenes Fenster
+                if lib.version == 2 { d.frame.size.height -= 38; d.frame.origin.y += 38 }
+                else if lib.version == 3 { d.frame.size.height -= 38 }
                 return d
             }
             if let d = lib.draft { draft = Note(data: grow(d)) }
@@ -253,7 +254,7 @@ final class Store: ObservableObject {
 
     func save() {
         pendingSave?.cancel()
-        let lib = Library(version: 3, folders: folders, notes: notes.map(\.data), draft: draft.data)
+        let lib = Library(version: 4, folders: folders, notes: notes.map(\.data), draft: draft.data)
         guard let raw = try? JSONEncoder().encode(lib) else { return }
         try? raw.write(to: url, options: .atomic)
     }

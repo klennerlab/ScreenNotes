@@ -2,6 +2,30 @@ import AppKit
 import Combine
 import SwiftUI
 
+/// Die Leiste mit Werkzeug und Farben: ein eigenes kleines Fenster, das am Zettel hängt.
+/// Nimmt dem Zettel nie den Fokus weg und passt deshalb auch an den Bildschirmrand.
+final class TrayPanel: NSPanel {
+    final class Host<V: View>: NSHostingView<V> {
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    }
+
+    init(note: Note) {
+        super.init(contentRect: NSRect(x: 0, y: 0, width: 262, height: 40), styleMask: [.borderless, .nonactivatingPanel],
+                   backing: .buffered, defer: false)
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = false
+        isReleasedWhenClosed = false
+        collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
+        let host = Host(rootView: ToolTray(note: note))
+        host.sizingOptions = []
+        contentView = host
+    }
+
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
+}
+
 /// Ein Zettel auf dem Bildschirm: randloses, durchsichtiges Fenster.
 final class NoteWindow: NSWindow, NSWindowDelegate {
     let note: Note
@@ -30,7 +54,38 @@ final class NoteWindow: NSWindow, NSWindowDelegate {
 
     func applyLevel() {
         let target: NSWindow.Level = dragging ? .popUpMenu : (note.pinned ? .floating : NoteWindow.desktopLevel)
-        if level != target { level = target }
+        if level != target { level = target; tray?.level = target }
+    }
+
+    // MARK: Werkzeugleiste – nur auf Wunsch (Klick auf Aa oder Stift)
+
+    private var tray: TrayPanel?
+
+    func showTray() {
+        guard tray == nil else { return }
+        let t = TrayPanel(note: note)
+        t.level = level
+        tray = t
+        placeTray()
+        addChildWindow(t, ordered: .above)
+    }
+
+    func hideTray() {
+        guard let t = tray else { return }
+        removeChildWindow(t)
+        t.orderOut(nil)
+        tray = nil
+    }
+
+    func toggleTray() { tray == nil ? showTray() : hideTray() }
+
+    /// Über dem Zettel – außer er klebt am oberen Bildschirmrand, dann darunter.
+    private func placeTray() {
+        guard let t = tray else { return }
+        let top = (screen ?? NSScreen.main)?.visibleFrame.maxY ?? .greatestFiniteMagnitude
+        var y = frame.maxY - NoteCard.inset + 4
+        if y + t.frame.height > top { y = frame.minY + NoteCard.inset - 4 - t.frame.height }
+        t.setFrameOrigin(NSPoint(x: (frame.midX - t.frame.width / 2).rounded(), y: y.rounded()))
     }
 
     override func becomeKey() {
@@ -53,10 +108,11 @@ final class NoteWindow: NSWindow, NSWindowDelegate {
     override func resignKey() {
         super.resignKey()
         note.isActive = false
+        hideTray()
     }
 
-    func windowDidMove(_ notification: Notification) { if note.frame != frame { note.frame = frame } }
-    func windowDidResize(_ notification: Notification) { if note.frame != frame { note.frame = frame } }
+    func windowDidMove(_ notification: Notification) { if note.frame != frame { note.frame = frame }; placeTray() }
+    func windowDidResize(_ notification: Notification) { if note.frame != frame { note.frame = frame }; placeTray() }
 }
 
 extension NSView {
@@ -84,6 +140,7 @@ final class Desktop {
     func sync() {
         let wanted = Dictionary(uniqueKeysWithValues: store.notes.filter(\.onDesktop).map { ($0.id, $0) })
         for (id, w) in windows where wanted[id] == nil {
+            w.hideTray()
             w.orderOut(nil)
             windows[id] = nil
         }
@@ -182,14 +239,14 @@ final class Desktop {
     func tidyUp() {
         guard let screen = NSScreen.main?.visibleFrame else { return }
         let notes = store.notes.filter(\.onDesktop).sorted { $0.created < $1.created }
-        var x = screen.maxX - 20, y = screen.maxY - 10 + NoteCard.tray, rowH: CGFloat = 0
+        var x = screen.maxX - 20, y = screen.maxY - 10, rowH: CGFloat = 0
         for n in notes {
             let s = n.frame.size
             if x - s.width < screen.minX + 20 { x = screen.maxX - 20; y -= rowH; rowH = 0 }
             if y - s.height < screen.minY { y = screen.maxY - 10 - CGFloat.random(in: 10 ... 30) }
             let f = NSRect(x: x - s.width, y: y - s.height, width: s.width, height: s.height)
             x -= s.width - 8
-            rowH = max(rowH, s.height - 12 - NoteCard.tray)
+            rowH = max(rowH, s.height - 12)
             n.frame = f
             windows[n.id]?.setFrame(f, display: true, animate: true)
         }

@@ -62,7 +62,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func placeWelcomeNote() {
         let n = Note(color: 0, frame: Desktop.shared.scatterFrame())
-        n.text = L("Hallo! 👋\n\nKlick mich an – darüber erscheinen Stift & Farben.\n\nOben am Streifen kannst du mich verschieben.")
+        n.text = L("Hallo! 👋\n\nKlick mich an und schreib los.\n\n„Aa“ und der Stift oben öffnen die Farben. Am Streifen kannst du mich verschieben.")
         store.add(n)
         Desktop.shared.place([n])
     }

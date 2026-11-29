@@ -197,17 +197,7 @@ struct Shelf: View {
                            help: L("Holt alle Zettel dieser Ansicht vom Desktop zurück – sie bleiben hier gespeichert")) { Desktop.shared.collect(spread) }
                 }
                 .fixedSize()
-                Spacer(minLength: 4)
-                Menu {
-                    ForEach([Lang.de, .en], id: \.self) { l in
-                        Button { UIState.shared.setLang(l) } label: { Text((Lang.current == l ? "✓ " : "") + l.label) }
-                    }
-                } label: {
-                    Label(Lang.current.rawValue.uppercased(), systemImage: "globe").font(.system(size: 12, weight: .medium))
-                }
-                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                .frame(height: 26)
-                .help("Sprache / Language")
+                Spacer(minLength: 0)
             }
             .padding(.horizontal, 16).padding(.top, 14)
 
@@ -227,18 +217,18 @@ struct Shelf: View {
                                 .help(L("Ordner umbenennen oder löschen"))
                             }
                         }
+                        Button {
+                            if let n = prompt(L("Neuer Ordner"), value: "") { place = .folder(store.addFolder(n).id) }
+                        } label: {
+                            Label(L("Neuer Ordner"), systemImage: "plus").font(.system(size: 12, weight: .medium)).lineLimit(1)
+                                .foregroundColor(Desk.soft).padding(.horizontal, 10).frame(height: 26)
+                                .overlay(Capsule().stroke(Color.black.opacity(0.2), style: StrokeStyle(lineWidth: 1, dash: [3, 3])))
+                                .contentShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
                     }
-                    .fixedSize()
+                    .fixedSize().padding(.vertical, 1).padding(.trailing, 2)
                 }
-                Button {
-                    if let n = prompt(L("Neuer Ordner"), value: "") { place = .folder(store.addFolder(n).id) }
-                } label: {
-                    Label(L("Neuer Ordner"), systemImage: "plus").font(.system(size: 12, weight: .medium)).lineLimit(1).fixedSize()
-                        .foregroundColor(Desk.soft).padding(.horizontal, 10).frame(height: 26)
-                        .overlay(Capsule().stroke(Color.black.opacity(0.2), style: StrokeStyle(lineWidth: 1, dash: [3, 3])))
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
             }
             .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 10)
 
@@ -260,10 +250,25 @@ struct Shelf: View {
                     }
                     .padding(.horizontal, 12).padding(.top, 4).padding(.bottom, 12)
                 }
-                Text(L("Klick: vergrößern & bearbeiten  ·  Klick auf den Namen: benennen  ·  Ziehen: in einen Ordner"))
-                    .font(.system(size: 10.5)).foregroundColor(Desk.soft)
-                    .frame(maxWidth: .infinity).padding(.vertical, 8)
             }
+            HStack(spacing: 10) {
+                Menu {
+                    ForEach([Lang.de, .en], id: \.self) { l in
+                        Button { UIState.shared.setLang(l) } label: { Text((Lang.current == l ? "✓ " : "") + l.label) }
+                    }
+                } label: {
+                    Label(Lang.current.rawValue.uppercased(), systemImage: "globe").font(.system(size: 10.5, weight: .medium))
+                        .foregroundColor(Desk.soft)
+                }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                .opacity(0.55)
+                .help("Sprache / Language")
+                Text(L("Klick: vergrößern & bearbeiten  ·  Klick aufs Datum: benennen  ·  Ziehen: in einen Ordner"))
+                    .font(.system(size: 10.5)).foregroundColor(Desk.soft).lineLimit(1).truncationMode(.tail)
+                    .frame(maxWidth: .infinity)
+                    .opacity(list.isEmpty ? 0 : 1)
+            }
+            .padding(.horizontal, 16).frame(height: 30)
         }
         .background(RoundedRectangle(cornerRadius: 14).fill(Color.white.opacity(0.62)))
         .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.black.opacity(0.06)))
@@ -332,9 +337,9 @@ struct NoteThumb: View {
         let s = w / max(note.frame.width, 1)
         VStack(spacing: 2) {
             NoteCard(note: note, mode: .thumb)
-                .frame(width: note.frame.width, height: note.frame.height - NoteCard.tray)
+                .frame(width: note.frame.width, height: note.frame.height)
                 .scaleEffect(s, anchor: .topLeading)
-                .frame(width: w, height: (note.frame.height - NoteCard.tray) * s, alignment: .topLeading)
+                .frame(width: w, height: note.frame.height * s, alignment: .topLeading)
                 .allowsHitTesting(false)
                 .opacity(ui.zoom?.note.id == note.id ? 0 : 1)
                 .overlay( // Klick: Zettel groß herausholen
@@ -382,8 +387,8 @@ struct NoteThumb: View {
                         if note.onDesktop { Image(systemName: note.pinned ? "pin.fill" : "macwindow") }
                         Text(caption).lineLimit(1)
                     }
-                    .font(.system(size: 11, weight: note.title.isEmpty ? .regular : .semibold))
-                    .foregroundColor(note.title.isEmpty && !note.onDesktop ? Desk.soft : Desk.ink)
+                    .font(.system(size: 11))
+                    .foregroundColor(note.onDesktop ? Desk.ink : Desk.soft)
                     .frame(width: w - 8, height: 20)
                     .contentShape(Rectangle())
                 }
@@ -397,10 +402,9 @@ struct NoteThumb: View {
         .contextMenu { NoteMenu(note: note) }
     }
 
-    /// Eigener Name – sonst das Datum.
+    /// Immer das Datum – der Name steht oben auf dem Klebestreifen.
     private var caption: String {
-        if !note.title.isEmpty { return note.title }
-        return note.created.formatted(.dateTime.day().month(.abbreviated).year()
+        note.created.formatted(.dateTime.day().month(.abbreviated).year()
             .locale(Locale(identifier: Lang.current == .de ? "de_DE" : "en_US")))
     }
 }
@@ -415,7 +419,7 @@ struct ZoomView: View {
 
     var body: some View {
         GeometryReader { geo in
-            let base = CGSize(width: note.frame.width, height: note.frame.height - NoteCard.tray)
+            let base = note.frame.size
             let k = max(1, min(1.7, (geo.size.height - 200) / base.height, (geo.size.width - 80) / base.width))
             let size = CGSize(width: base.width * k, height: base.height * k)
             let start = from.width / size.width
@@ -502,7 +506,7 @@ struct Onboarding: View {
         ("Sprache · Language", "In welcher Sprache möchtest du ScreenNotes nutzen?\nWhich language would you like to use?"),
         (L("Willkommen bei ScreenNotes"), L("Post-its für deinen Bildschirm. Links liegt dein Notizblock: Farbe wählen, etwas draufschreiben – fertig ist der Zettel.")),
         (L("Abreißen & hinkleben"), L("Fass den Zettel oben am Streifen an und zieh ihn an irgendeine Stelle auf deinem Desktop. Oder klick einfach auf „Abreißen“.")),
-        (L("Tippen oder malen"), L("Klick einen Zettel an, dann erscheint darüber die Leiste. „Aa“ heißt tippen, der Stift heißt malen. Die Punkte daneben sind die Schrift- bzw. Stiftfarbe, das Quadrat ganz rechts die Papierfarbe.")),
+        (L("Tippen oder malen"), L("Klick einen Zettel an und leg los – das zuletzt benutzte Werkzeug ist sofort aktiv. Mit „Aa“ (tippen) oder dem Stift (malen) oben am Zettel wechselst du. Dabei öffnen sich die Farben: Punkte für Schrift bzw. Stift, das Quadrat für das Papier.")),
         (L("Verschieben, anpinnen, einsammeln"), L("Zum Verschieben ziehst du den Zettel oben am Streifen. Die Nadel pinnt ihn über alle Fenster – sonst liegt er auf dem Hintergrund. Das Ablage-Symbol sammelt ihn ein: Er bleibt gespeichert und lässt sich jederzeit wieder auslegen.")),
         (L("Du findest mich hier"), L("Den Notizblock öffnest du über das Zettel-Symbol oben in der Menüleiste oder über das Dock. Dort kannst du auch die Sprache ändern und diese Einführung noch einmal ansehen.")),
     ] }

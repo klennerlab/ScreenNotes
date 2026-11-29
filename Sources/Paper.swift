@@ -238,7 +238,7 @@ struct ResizeArea: NSViewRepresentable {
             guard let w = window else { return }
             let loc = NSEvent.mouseLocation
             let width = max(262, min(700, startFrame.width + loc.x - start.x))
-            let height = max(200, min(740, startFrame.height - (loc.y - start.y)))
+            let height = max(170, min(700, startFrame.height - (loc.y - start.y)))
             w.setFrame(NSRect(x: startFrame.minX, y: startFrame.maxY - height, width: width, height: height), display: true)
         }
         override func resetCursorRects() { addCursorRect(bounds, cursor: .crosshair) }
@@ -289,8 +289,7 @@ enum NoteMode { case desktop, pad, thumb, zoom }
 struct NoteCard: View {
     static let inset: CGFloat = 16 // Rand im Fenster für Schatten und Drehung
     static let strip: CGFloat = 24 // Klebestreifen oben
-    static let tray: CGFloat = 38 // Platz über dem Papier für die Werkzeugleiste
-    static let grab = tray + inset + strip / 2 // Abstand Fensteroberkante → Mitte Klebestreifen
+    static let grab = inset + strip / 2 // Abstand Fensteroberkante → Mitte Klebestreifen
 
     @ObservedObject var note: Note
     let mode: NoteMode
@@ -314,9 +313,8 @@ struct NoteCard: View {
 
     var body: some View {
         GeometryReader { geo in
-            let reserve: CGFloat = mode == .desktop ? Self.tray : 0
             let paper = CGSize(width: max(10, geo.size.width - 2 * Self.inset * k),
-                               height: max(10, geo.size.height - 2 * Self.inset * k - reserve))
+                               height: max(10, geo.size.height - 2 * Self.inset * k))
             ZStack(alignment: .top) {
                 ZStack(alignment: .topLeading) {
                     PaperView(color: note.color, seed: note.seed, scale: k).equatable()
@@ -332,11 +330,7 @@ struct NoteCard: View {
                 .frame(width: paper.width, height: paper.height)
                 .rotationEffect(.degrees(rotation))
                 .animation(.spring(response: 0.32, dampingFraction: 0.72), value: rotation)
-                .padding(.top, Self.inset * k + reserve)
-
-                if mode == .desktop, note.isActive {
-                    ToolTray(note: note).padding(.top, 8)
-                }
+                .padding(.top, Self.inset * k)
             }
             .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
         }
@@ -363,7 +357,7 @@ struct NoteCard: View {
     @ViewBuilder private var strip: some View {
         switch mode {
         case .thumb, .zoom:
-            EmptyView()
+            nameLabel.frame(height: Self.strip * k)
         case .pad:
             ZStack {
                 TearOffArea(onTear: { onTear?() }, onDrop: { onDrop?($0) })
@@ -381,6 +375,7 @@ struct NoteCard: View {
         case .desktop:
             HStack(spacing: 0) {
                 WindowDragArea()
+                    .overlay(nameLabel)
                     .overlay(alignment: .trailing) { // Hinweis: hier lässt sich der Zettel verschieben
                         Image(systemName: "arrow.up.and.down.and.arrow.left.and.right")
                             .font(.system(size: 10.5, weight: .semibold))
@@ -390,8 +385,8 @@ struct NoteCard: View {
                     }
                 HStack(spacing: 9) {
                     if hovering || note.isActive {
-                        stripTool(.text, "textformat", L("Tippen"))
-                        stripTool(.pen, "pencil", L("Malen & mit der Hand schreiben"))
+                        stripTool(.text, "textformat", L("Tippen – nochmal klicken für Farben"))
+                        stripTool(.pen, "pencil", L("Malen – nochmal klicken für Farben"))
                     }
                     if hovering || note.isActive || note.pinned {
                         Button { note.pinned.toggle() } label: {
@@ -416,12 +411,27 @@ struct NoteCard: View {
 }
 
 extension NoteCard {
+    /// Name des Zettels, links auf dem Klebestreifen.
+    var nameLabel: some View {
+        Text(note.title)
+            .font(.system(size: 10.5 * k, weight: .semibold))
+            .foregroundColor(.black.opacity(0.5))
+            .lineLimit(1).truncationMode(.tail)
+            .padding(.leading, 10 * k).padding(.trailing, (mode == .desktop ? 24 : 10) * k)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            .allowsHitTesting(false)
+    }
+
     /// Werkzeug direkt am Zettel wählen – das zuletzt benutzte bleibt beim nächsten Anklicken aktiv.
     func stripTool(_ tool: Tool, _ icon: String, _ help: String) -> some View {
         let on = note.tool == tool
         return Button {
+            // Erster Klick wählt das Werkzeug und öffnet die Farben, ein weiterer Klick schließt sie wieder
+            let changed = note.tool != tool
             note.tool = tool
-            if tool == .text { Desktop.shared.window(for: note)?.focusText() }
+            let w = Desktop.shared.window(for: note)
+            if changed { w?.showTray() } else { w?.toggleTray() }
+            if tool == .text { w?.focusText() }
         } label: {
             Image(systemName: icon)
                 .foregroundColor(.black.opacity(on ? 0.85 : 0.42))
