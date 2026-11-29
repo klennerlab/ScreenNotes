@@ -172,13 +172,30 @@ struct InkLayer: View {
 
 // MARK: - AppKit-Griffe: Fenster ziehen, Größe ändern, Zettel abreißen
 
+/// Klebestreifen: Ziehen verschiebt das Fenster, ein Klick ohne Bewegung meldet die Stelle (x von links).
 struct WindowDragArea: NSViewRepresentable {
+    var onClick: ((CGFloat) -> Void)? = nil
+
     final class V: NSView {
-        override func mouseDown(with e: NSEvent) { window?.performDrag(with: e) }
+        var onClick: ((CGFloat) -> Void)?
+        override func mouseDown(with e: NSEvent) {
+            guard let w = window else { return }
+            let start = NSEvent.mouseLocation, origin = w.frame.origin
+            let x = convert(e.locationInWindow, from: nil).x
+            var moved = false
+            w.trackEvents(matching: [.leftMouseDragged, .leftMouseUp], timeout: NSEvent.foreverDuration,
+                          mode: .eventTracking) { ev, stop in
+                guard let ev, ev.type != .leftMouseUp else { stop.pointee = true; return }
+                let p = NSEvent.mouseLocation
+                if !moved, hypot(p.x - start.x, p.y - start.y) > 3 { moved = true; NSCursor.closedHand.push() }
+                if moved { w.setFrameOrigin(NSPoint(x: (origin.x + p.x - start.x).rounded(), y: (origin.y + p.y - start.y).rounded())) }
+            }
+            if moved { NSCursor.pop() } else { onClick?(x) }
+        }
         override func resetCursorRects() { addCursorRect(bounds, cursor: .openHand) }
     }
-    func makeNSView(context: Context) -> NSView { V() }
-    func updateNSView(_ v: NSView, context: Context) {}
+    func makeNSView(context: Context) -> V { let v = V(); v.onClick = onClick; return v }
+    func updateNSView(_ v: V, context: Context) { v.onClick = onClick }
 }
 
 struct ResizeArea: NSViewRepresentable {
@@ -251,6 +268,7 @@ struct NoteCard: View {
     var tilt: Double = 0
 
     @State private var hovering = false
+    @State var nameWidth: CGFloat = 40
 
     private var rotation: Double {
         switch mode {
@@ -320,8 +338,11 @@ struct NoteCard: View {
             .frame(height: Self.strip)
         case .desktop:
             HStack(spacing: 0) {
-                WindowDragArea()
-                    .overlay(nameLabel)
+                WindowDragArea(onClick: { x in
+                    // Klick auf den Namen (oder die leere Stelle dafür) → umbenennen
+                    if x < nameWidth + 24 { note.renaming = true }
+                })
+                    .overlay(alignment: .leading) { nameEditor }
                     .overlay(alignment: .trailing) { // Hinweis: hier lässt sich der Zettel verschieben
                         Image(systemName: "arrow.up.and.down.and.arrow.left.and.right")
                             .font(.system(size: 10.5, weight: .semibold))
@@ -368,6 +389,24 @@ extension NoteCard {
             .allowsHitTesting(false)
     }
 
+    /// Desktop: Name anzeigen oder direkt auf dem Streifen bearbeiten.
+    @ViewBuilder var nameEditor: some View {
+        if note.renaming {
+            RenameField(note: note)
+                .padding(.leading, 6).padding(.trailing, 26)
+        } else {
+            Text(note.title.isEmpty ? L("Name") : note.title)
+                .font(.system(size: 10.5, weight: .semibold))
+                .foregroundColor(.black.opacity(note.title.isEmpty ? (hovering || note.isActive ? 0.22 : 0) : 0.5))
+                .lineLimit(1).truncationMode(.tail)
+                .background(GeometryReader { g in Color.clear.onAppear { nameWidth = g.size.width }
+                    .onChange(of: g.size.width) { nameWidth = $0 } })
+                .padding(.leading, 10).padding(.trailing, 24)
+                .help(L("Klicken zum Umbenennen"))
+                .allowsHitTesting(false)
+        }
+    }
+
     /// Werkzeug direkt am Zettel wählen – das zuletzt benutzte bleibt beim nächsten Anklicken aktiv.
     func stripTool(_ tool: Tool, _ icon: String, _ help: String) -> some View {
         let on = note.tool == tool
@@ -385,6 +424,27 @@ extension NoteCard {
                 .background(RoundedRectangle(cornerRadius: 4).fill(Color.white.opacity(on ? 0.6 : 0)))
         }
         .help(help)
+    }
+}
+
+/// Eingabefeld für den Namen direkt auf dem Klebestreifen.
+struct RenameField: View {
+    @ObservedObject var note: Note
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        TextField(L("Name"), text: $note.title)
+            .textFieldStyle(.plain)
+            .font(.system(size: 10.5, weight: .semibold))
+            .foregroundColor(.black.opacity(0.75))
+            .padding(.horizontal, 4).frame(height: 17)
+            .background(RoundedRectangle(cornerRadius: 4).fill(Color.white.opacity(0.7)))
+            .focused($focused)
+            .onSubmit { note.renaming = false }
+            .onExitCommand { note.renaming = false }
+            .onChange(of: focused) { if !$0 { note.renaming = false } }
+            .onChange(of: note.isActive) { if !$0 { note.renaming = false } }
+            .onAppear { DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) { focused = true } }
     }
 }
 

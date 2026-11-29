@@ -99,7 +99,7 @@ final class NoteWindow: NSWindow, NSWindowDelegate {
     /// Nach dem Aufrichten direkt ins Textfeld springen (nur beim Tipp-Werkzeug).
     func focusText() {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
-            guard let self, self.isKeyWindow, self.note.tool == .text,
+            guard let self, self.isKeyWindow, self.note.tool == .text, !self.note.renaming,
                   let tv = self.contentView?.firstSubview(withID: "noteText") as? NSTextView,
                   self.firstResponder !== tv else { return }
             self.makeFirstResponder(tv)

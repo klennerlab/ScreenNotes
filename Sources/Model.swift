@@ -112,6 +112,7 @@ final class Note: ObservableObject, Identifiable {
 
     // Nur zur Laufzeit
     @Published var isActive = false
+    @Published var renaming = false // Name wird gerade auf dem Streifen bearbeitet
     // Stil an der Schreibmarke (für die Anzeige in der Leiste)
     @Published var bold = false
     @Published var italic = false
