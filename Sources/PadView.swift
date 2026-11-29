@@ -259,22 +259,19 @@ struct Shelf: View {
                     .padding(.horizontal, 12).padding(.top, 4).padding(.bottom, 12)
                 }
             }
-            HStack(spacing: 10) {
-                Text(L("Klick: vergrößern & bearbeiten  ·  Klick aufs Datum: benennen  ·  Ziehen: in einen Ordner"))
-                    .font(.system(size: 10.5)).foregroundColor(Desk.soft).lineLimit(1).truncationMode(.tail)
-                    .frame(maxWidth: .infinity)
-                    .opacity(list.isEmpty ? 0 : 1)
-                Menu { // Sprache: klein, unten rechts
-                    ForEach([Lang.de, .en], id: \.self) { l in
-                        Button { UIState.shared.setLang(l) } label: { Text((Lang.current == l ? "✓ " : "") + l.label) }
-                    }
-                } label: {
-                    Label(Lang.current.rawValue.uppercased(), systemImage: "globe").font(.system(size: 10.5, weight: .medium))
+            HStack(spacing: 0) { // Hinweise und Sprache: eine Zeile, ein Stil
+                if !list.isEmpty {
+                    Text(L("Klick: vergrößern & bearbeiten  ·  Klick aufs Datum: benennen  ·  Ziehen: in einen Ordner") + "  ·  ")
+                        .lineLimit(1).truncationMode(.tail)
                 }
-                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                .opacity(0.55)
-                .help("Sprache / Language")
+                Button { UIState.shared.setLang(Lang.current == .de ? .en : .de) } label: {
+                    Text("\(Image(systemName: "globe")) \(Lang.current.rawValue.uppercased())")
+                }
+                .buttonStyle(.plain).fixedSize()
+                .help(Lang.current == .de ? "Switch to English" : "Auf Deutsch wechseln")
             }
+            .font(.system(size: 10.5)).foregroundColor(Desk.soft)
+            .frame(maxWidth: .infinity)
             .padding(.horizontal, 16).frame(height: 30)
         }
         .background(RoundedRectangle(cornerRadius: 14).fill(Color.white.opacity(0.62)))
