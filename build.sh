@@ -2,6 +2,9 @@
 # Baut ScreenNotes.app (Universal: Apple Silicon + Intel) – braucht nur die Xcode Command Line Tools.
 #   ./build.sh          → build/ScreenNotes.app + build/ScreenNotes.zip
 #   ./build.sh install  → zusätzlich nach /Applications kopieren und starten
+#   ./build.sh release  → mit Developer ID signieren, bei Apple notarisieren (keine Warnung beim Öffnen)
+#                         einmalig vorher: xcrun notarytool store-credentials screennotes \
+#                           --apple-id <apple-id> --team-id <TEAM> --password <app-spezifisches-passwort>
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -18,7 +21,20 @@ strip -x "$APP/Contents/MacOS/ScreenNotes" 2>/dev/null || true
 
 cp Resources/Info.plist "$APP/Contents/"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/"
-codesign --force --sign - "$APP" >/dev/null
+if [[ "${1:-}" == "release" ]]; then
+  IDENTITY="${SIGN_IDENTITY:-$(security find-identity -v -p codesigning | grep -o '"Developer ID Application[^"]*"' | head -1 | tr -d '"')}"
+  [[ -z "$IDENTITY" ]] && { echo "✗ Kein 'Developer ID Application'-Zertifikat gefunden"; exit 1; }
+  codesign --force --options runtime --timestamp --sign "$IDENTITY" "$APP"
+  codesign --verify --strict "$APP"
+  (cd build && ditto -c -k --keepParent ScreenNotes.app notarize.zip)
+  echo "… notarisiere bei Apple (dauert meist 1–5 Minuten)"
+  xcrun notarytool submit build/notarize.zip --keychain-profile "${NOTARY_PROFILE:-screennotes}" --wait
+  xcrun stapler staple "$APP"
+  rm build/notarize.zip
+  spctl --assess --type execute -vv "$APP"
+else
+  codesign --force --sign - "$APP" >/dev/null
+fi
 
 (cd build && ditto -c -k --keepParent ScreenNotes.app ScreenNotes.zip)
 echo "✓ $(du -sh "$APP" | cut -f1) App, $(du -h build/ScreenNotes.zip | cut -f1) Download → build/"

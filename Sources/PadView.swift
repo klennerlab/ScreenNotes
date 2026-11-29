@@ -170,6 +170,7 @@ struct NotepadPanel: View {
         }
         .frame(maxWidth: .infinity)
         .background(Color(hex: 0xECE7DF).ignoresSafeArea())
+        .environment(\.colorScheme, .light) // der Schreibtisch bleibt hell, auch im Dunkelmodus
     }
 }
 
