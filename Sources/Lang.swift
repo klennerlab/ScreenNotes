@@ -63,6 +63,8 @@ private let english: [String: String] = [
     "Pin lösen": "Unpin",
     "Tippen – die Punkte daneben ändern die Schriftfarbe": "Type – the dots next to it change the text colour",
     "Malen & mit der Hand schreiben – die Punkte daneben ändern die Stiftfarbe": "Draw & handwrite – the dots next to it change the pen colour",
+    "Tippen": "Type",
+    "Malen & mit der Hand schreiben": "Draw & handwrite",
     "Schrift: ": "Text: ",
     "Stift: ": "Pen: ",
     "Letzten Strich zurücknehmen": "Undo last stroke",

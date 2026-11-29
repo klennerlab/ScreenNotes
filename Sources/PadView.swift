@@ -85,7 +85,7 @@ struct NotepadPanel: View {
         let paper = Note.defaultSize.width - 2 * NoteCard.inset
         let list = notes(in: place, store)
         VStack(spacing: 12) {
-            Spacer(minLength: 30)
+            Spacer(minLength: 34)
             VStack(spacing: 3) {
                 Text(L("Notizblock")).font(.system(size: 17, weight: .semibold)).foregroundColor(Desk.ink)
                 Text(L("Schreib etwas – dann abreißen.")).font(.system(size: 12)).foregroundColor(Desk.soft)
@@ -126,10 +126,12 @@ struct NotepadPanel: View {
 
             Text(L("… oder den Zettel oben am Streifen anfassen\nund direkt an seinen Platz ziehen."))
                 .font(.system(size: 11)).foregroundColor(Desk.soft).multilineTextAlignment(.center)
-            Spacer(minLength: 10)
             Text(summary(list.count, list.filter(\.onDesktop).count))
-                .font(.system(size: 11.5, weight: .medium)).foregroundColor(Desk.soft)
-                .padding(.bottom, 16)
+                .font(.system(size: 11.5, weight: .semibold)).foregroundColor(Desk.ink.opacity(0.7))
+                .padding(.horizontal, 12).frame(height: 24)
+                .background(Capsule().fill(Color.black.opacity(0.06)))
+                .padding(.top, 6)
+            Spacer(minLength: 16)
         }
         .frame(maxWidth: .infinity)
     }
@@ -180,11 +182,17 @@ struct Shelf: View {
         let collected = list.filter { !$0.onDesktop }
         let spread = list.filter(\.onDesktop)
         VStack(alignment: .leading, spacing: 0) {
-            // Zeile 1: Was sehe ich?  ·  Sprache
-            HStack(spacing: 6) {
-                chip(.all, L("Alle"), "square.stack")
-                chip(.desktop, L("Auf dem Desktop"), "macwindow")
-                Spacer()
+            // Zeile 1: Was sehe ich?  ·  Aktionen dafür  ·  Sprache
+            HStack(alignment: .top, spacing: 6) {
+                Flow {
+                    chip(.all, L("Alle"), "square.stack")
+                    chip(.desktop, L("Auf dem Desktop"), "macwindow")
+                    action(L("Alle auslegen"), "arrow.up.right", enabled: !collected.isEmpty,
+                           help: L("Legt alle Zettel dieser Ansicht zurück an ihren Platz auf dem Desktop")) { Desktop.shared.place(collected) }
+                    action(L("Alle einsammeln"), "tray.and.arrow.down", enabled: !spread.isEmpty,
+                           help: L("Holt alle Zettel dieser Ansicht vom Desktop zurück – sie bleiben hier gespeichert")) { Desktop.shared.collect(spread) }
+                }
+                Spacer(minLength: 4)
                 Menu {
                     ForEach([Lang.de, .en], id: \.self) { l in
                         Button { UIState.shared.setLang(l) } label: { Text((Lang.current == l ? "✓ " : "") + l.label) }
@@ -193,21 +201,12 @@ struct Shelf: View {
                     Label(Lang.current.rawValue.uppercased(), systemImage: "globe").font(.system(size: 12, weight: .medium))
                 }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                .frame(height: 26)
                 .help("Sprache / Language")
             }
             .padding(.horizontal, 16).padding(.top, 14)
 
-            // Zeile 2: Aktionen für diese Ansicht
-            HStack(spacing: 6) {
-                action(L("Alle auslegen"), "arrow.up.right", enabled: !collected.isEmpty,
-                       help: L("Legt alle Zettel dieser Ansicht zurück an ihren Platz auf dem Desktop")) { Desktop.shared.place(collected) }
-                action(L("Alle einsammeln"), "tray.and.arrow.down", enabled: !spread.isEmpty,
-                       help: L("Holt alle Zettel dieser Ansicht vom Desktop zurück – sie bleiben hier gespeichert")) { Desktop.shared.collect(spread) }
-                Spacer()
-            }
-            .padding(.horizontal, 16).padding(.top, 8)
-
-            // Zeile 3: Ordner
+            // Zeile 2: Ordner
             Flow {
                 chip(.loose, L("Lose Zettel"), "tray")
                 ForEach(store.folders) { f in
@@ -265,7 +264,7 @@ struct Shelf: View {
         Button(action: run) {
             Label(title, systemImage: icon).font(.system(size: 12, weight: .medium))
                 .foregroundColor(Desk.ink).padding(.horizontal, 10).frame(height: 26)
-                .background(Capsule().fill(Color.black.opacity(0.07)))
+                .overlay(Capsule().stroke(Color.black.opacity(0.28), lineWidth: 1))
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain).disabled(!enabled).opacity(enabled ? 1 : 0.35).help(help)

@@ -80,6 +80,8 @@ struct NoteData: Codable {
     var seed: UInt64
     var created: Date
     var textColor: Int?
+    var tool: Int? // 0 = Tippen, 1 = Stift – zuletzt benutztes Werkzeug
+    var ink: Int?
 }
 
 final class Note: ObservableObject, Identifiable {
@@ -110,6 +112,7 @@ final class Note: ObservableObject, Identifiable {
         id = d.id; created = d.created; folderID = d.folderID; color = d.color; text = d.text
         strokes = d.strokes; onDesktop = d.onDesktop; pinned = d.pinned; frame = d.frame
         rotation = d.rotation; seed = d.seed; textColor = d.textColor ?? 0
+        tool = d.tool == 1 ? .pen : .text; ink = d.ink ?? 0
     }
 
     convenience init(color: Int, folderID: UUID? = nil, frame: CGRect? = nil) {
@@ -121,7 +124,7 @@ final class Note: ObservableObject, Identifiable {
 
     var data: NoteData {
         NoteData(id: id, folderID: folderID, color: color, text: text, strokes: strokes, onDesktop: onDesktop,
-                 pinned: pinned, frame: frame, rotation: rotation, seed: seed, created: created, textColor: textColor)
+                 pinned: pinned, frame: frame, rotation: rotation, seed: seed, created: created, textColor: textColor, tool: tool == .pen ? 1 : 0, ink: ink)
     }
 
     var isEmpty: Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && strokes.isEmpty }

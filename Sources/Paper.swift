@@ -376,6 +376,10 @@ struct NoteCard: View {
                             .allowsHitTesting(false)
                     }
                 HStack(spacing: 9) {
+                    if hovering || note.isActive {
+                        stripTool(.text, "textformat", L("Tippen"))
+                        stripTool(.pen, "pencil", L("Malen & mit der Hand schreiben"))
+                    }
                     if hovering || note.isActive || note.pinned {
                         Button { note.pinned.toggle() } label: {
                             Image(systemName: note.pinned ? "pin.fill" : "pin")
@@ -398,6 +402,23 @@ struct NoteCard: View {
     }
 }
 
+extension NoteCard {
+    /// Werkzeug direkt am Zettel wählen – das zuletzt benutzte bleibt beim nächsten Anklicken aktiv.
+    func stripTool(_ tool: Tool, _ icon: String, _ help: String) -> some View {
+        let on = note.tool == tool
+        return Button {
+            note.tool = tool
+            if tool == .text { Desktop.shared.window(for: note)?.focusText() }
+        } label: {
+            Image(systemName: icon)
+                .foregroundColor(.black.opacity(on ? 0.85 : 0.42))
+                .frame(width: 18, height: 17)
+                .background(RoundedRectangle(cornerRadius: 4).fill(Color.white.opacity(on ? 0.6 : 0)))
+        }
+        .help(help)
+    }
+}
+
 /// Werkzeugleiste: Tippen oder Malen, daneben die Farben des gewählten Werkzeugs.
 struct ToolTray: View {
     @ObservedObject var note: Note
@@ -406,30 +427,31 @@ struct ToolTray: View {
 
     var body: some View {
         HStack(spacing: 7) {
-            HStack(spacing: 2) {
-                seg(.text, "textformat", note.textColor, L("Tippen – die Punkte daneben ändern die Schriftfarbe"))
-                seg(.pen, "pencil", note.ink, L("Malen & mit der Hand schreiben – die Punkte daneben ändern die Stiftfarbe"))
-            }
-            .padding(2)
-            .background(Capsule().fill(Color.black.opacity(0.08)))
-
             if paper {
                 ForEach(Palette.paper.indices, id: \.self) { i in
                     dot(Palette.paperColor(i), selected: note.color == i, name: L(Palette.paper[i].name)) { note.color = i }
                 }
             } else {
-                ForEach(Palette.ink.indices, id: \.self) { i in
-                    dot(Palette.inkColor(i), selected: (note.tool == .text ? note.textColor : note.ink) == i,
-                        name: (note.tool == .text ? L("Schrift: ") : L("Stift: ")) + L(Palette.ink[i].name)) {
-                        if note.tool == .text { note.textColor = i } else { note.ink = i }
-                    }
+                HStack(spacing: 2) {
+                    seg(.text, "textformat", note.textColor, L("Tippen – die Punkte daneben ändern die Schriftfarbe"))
+                    seg(.pen, "pencil", note.ink, L("Malen & mit der Hand schreiben – die Punkte daneben ändern die Stiftfarbe"))
                 }
+                .padding(2)
+                .background(Capsule().fill(Color.black.opacity(0.08)))
+
                 if note.tool == .pen {
                     Button { if !note.strokes.isEmpty { note.strokes.removeLast() } } label: {
                         Image(systemName: "arrow.uturn.backward").font(.system(size: 11, weight: .semibold))
-                            .foregroundColor(.black.opacity(note.strokes.isEmpty ? 0.2 : 0.6))
+                            .foregroundColor(.black.opacity(note.strokes.isEmpty ? 0.22 : 0.65))
+                            .frame(width: 18, height: 22).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain).help(L("Letzten Strich zurücknehmen"))
+                }
+                ForEach(Palette.ink.indices, id: \.self) { i in
+                    dot(Palette.inkColor(i), selected: (note.tool == .text ? note.textColor : note.ink) == i,
+                        name: L(note.tool == .text ? "Schrift: " : "Stift: ") + L(Palette.ink[i].name)) {
+                        if note.tool == .text { note.textColor = i } else { note.ink = i }
+                    }
                 }
             }
             if paperSwitch {
