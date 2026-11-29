@@ -209,13 +209,6 @@ struct Shelf: View {
                         ForEach(store.folders) { f in
                             chip(.folder(f.id), f.name, "folder")
                                 .contextMenu { folderMenu(f) }
-                            if place == .folder(f.id) {
-                                Menu { folderMenu(f) } label: {
-                                    Image(systemName: "ellipsis.circle").font(.system(size: 14, weight: .medium))
-                                }
-                                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                                .help(L("Ordner umbenennen oder löschen"))
-                            }
                         }
                         Button {
                             if let n = prompt(L("Neuer Ordner"), value: "") { place = .folder(store.addFolder(n).id) }
@@ -233,6 +226,21 @@ struct Shelf: View {
             .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 10)
 
             Rectangle().fill(Color.black.opacity(0.07)).frame(height: 1).padding(.horizontal, 16).padding(.bottom, 6)
+
+            // Im Ordner selbst: Name links, Optionen rechts
+            if case let .folder(id) = place, let f = store.folders.first(where: { $0.id == id }) {
+                HStack(spacing: 6) {
+                    Image(systemName: "folder").font(.system(size: 12)).foregroundColor(Desk.soft)
+                    Text(f.name).font(.system(size: 13, weight: .semibold)).foregroundColor(Desk.ink).lineLimit(1)
+                    Spacer()
+                    Menu { folderMenu(f) } label: {
+                        Image(systemName: "ellipsis.circle").font(.system(size: 15, weight: .medium))
+                    }
+                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                    .help(L("Ordner umbenennen oder löschen"))
+                }
+                .padding(.horizontal, 18).frame(height: 26)
+            }
 
             if list.isEmpty {
                 VStack(spacing: 8) {
@@ -252,21 +260,20 @@ struct Shelf: View {
                 }
             }
             HStack(spacing: 10) {
-                Menu {
+                Text(L("Klick: vergrößern & bearbeiten  ·  Klick aufs Datum: benennen  ·  Ziehen: in einen Ordner"))
+                    .font(.system(size: 10.5)).foregroundColor(Desk.soft).lineLimit(1).truncationMode(.tail)
+                    .frame(maxWidth: .infinity)
+                    .opacity(list.isEmpty ? 0 : 1)
+                Menu { // Sprache: klein, unten rechts
                     ForEach([Lang.de, .en], id: \.self) { l in
                         Button { UIState.shared.setLang(l) } label: { Text((Lang.current == l ? "✓ " : "") + l.label) }
                     }
                 } label: {
                     Label(Lang.current.rawValue.uppercased(), systemImage: "globe").font(.system(size: 10.5, weight: .medium))
-                        .foregroundColor(Desk.soft)
                 }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                 .opacity(0.55)
                 .help("Sprache / Language")
-                Text(L("Klick: vergrößern & bearbeiten  ·  Klick aufs Datum: benennen  ·  Ziehen: in einen Ordner"))
-                    .font(.system(size: 10.5)).foregroundColor(Desk.soft).lineLimit(1).truncationMode(.tail)
-                    .frame(maxWidth: .infinity)
-                    .opacity(list.isEmpty ? 0 : 1)
             }
             .padding(.horizontal, 16).frame(height: 30)
         }
