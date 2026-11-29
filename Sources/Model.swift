@@ -83,6 +83,7 @@ struct NoteData: Codable {
     var tool: Int? // 0 = Tippen, 1 = Stift – zuletzt benutztes Werkzeug
     var ink: Int?
     var title: String?
+    var rtf: Data? // formatierter Text; `text` bleibt als reine Textfassung erhalten
 }
 
 final class Note: ObservableObject, Identifiable {
@@ -95,7 +96,11 @@ final class Note: ObservableObject, Identifiable {
     @Published var color: Int
     @Published var title: String // eigener Name; leer = Datum anzeigen
     @Published var textColor: Int
-    @Published var text: String
+    @Published var rich: NSAttributedString
+    var text: String {
+        get { rich.string }
+        set { rich = Note.plain(newValue, color: textColor) }
+    }
     @Published var strokes: [Stroke]
     @Published var onDesktop: Bool { didSet { structureChanged?() } }
     @Published var pinned: Bool { didSet { structureChanged?() } }
@@ -107,11 +112,18 @@ final class Note: ObservableObject, Identifiable {
 
     // Nur zur Laufzeit
     @Published var isActive = false
+    // Stil an der Schreibmarke (für die Anzeige in der Leiste)
+    @Published var bold = false
+    @Published var italic = false
+    @Published var underline = false
+    @Published var strike = false
+    weak var editor: NSTextView?
     @Published var tool: Tool = .text
     @Published var ink = 0
 
     init(data d: NoteData) {
-        id = d.id; created = d.created; folderID = d.folderID; color = d.color; text = d.text
+        id = d.id; created = d.created; folderID = d.folderID; color = d.color
+        rich = d.rtf.flatMap { NSAttributedString(rtf: $0, documentAttributes: nil) } ?? Note.plain(d.text, color: d.textColor ?? 0)
         strokes = d.strokes; onDesktop = d.onDesktop; pinned = d.pinned; frame = d.frame
         rotation = d.rotation; seed = d.seed; textColor = d.textColor ?? 0
         tool = d.tool == 1 ? .pen : .text; ink = d.ink ?? 0; title = d.title ?? ""
@@ -126,7 +138,8 @@ final class Note: ObservableObject, Identifiable {
 
     var data: NoteData {
         NoteData(id: id, folderID: folderID, color: color, text: text, strokes: strokes, onDesktop: onDesktop,
-                 pinned: pinned, frame: frame, rotation: rotation, seed: seed, created: created, textColor: textColor, tool: tool == .pen ? 1 : 0, ink: ink, title: title.isEmpty ? nil : title)
+                 pinned: pinned, frame: frame, rotation: rotation, seed: seed, created: created, textColor: textColor, tool: tool == .pen ? 1 : 0, ink: ink, title: title.isEmpty ? nil : title,
+                 rtf: rich.length == 0 ? nil : rich.rtf(from: NSRange(location: 0, length: rich.length), documentAttributes: [:]))
     }
 
     var isEmpty: Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && strokes.isEmpty }

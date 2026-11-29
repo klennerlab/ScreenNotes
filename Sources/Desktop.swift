@@ -10,7 +10,7 @@ final class TrayPanel: NSPanel {
     }
 
     init(note: Note) {
-        super.init(contentRect: NSRect(x: 0, y: 0, width: 262, height: 40), styleMask: [.borderless, .nonactivatingPanel],
+        super.init(contentRect: NSRect(x: 0, y: 0, width: 400, height: 40), styleMask: [.borderless, .nonactivatingPanel],
                    backing: .buffered, defer: false)
         isOpaque = false
         backgroundColor = .clear
@@ -85,7 +85,9 @@ final class NoteWindow: NSWindow, NSWindowDelegate {
         let top = (screen ?? NSScreen.main)?.visibleFrame.maxY ?? .greatestFiniteMagnitude
         var y = frame.maxY - NoteCard.inset + 4
         if y + t.frame.height > top { y = frame.minY + NoteCard.inset - 4 - t.frame.height }
-        t.setFrameOrigin(NSPoint(x: (frame.midX - t.frame.width / 2).rounded(), y: y.rounded()))
+        var x = frame.midX - t.frame.width / 2
+        if let vis = (screen ?? NSScreen.main)?.visibleFrame { x = max(vis.minX, min(x, vis.maxX - t.frame.width)) }
+        t.setFrameOrigin(NSPoint(x: x.rounded(), y: y.rounded()))
     }
 
     override func becomeKey() {
@@ -185,6 +187,7 @@ final class Desktop {
             NSApp.activate(ignoringOtherApps: true)
             guard a.runModal() == .alertFirstButtonReturn else { return }
         }
+        if UIState.shared.zoom?.note.id == note.id { UIState.shared.zoom = nil }
         store.remove(note)
         sync()
     }

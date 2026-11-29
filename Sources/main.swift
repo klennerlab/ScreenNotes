@@ -101,6 +101,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         edit.addItem(withTitle: L("Kopieren"), action: #selector(NSText.copy(_:)), keyEquivalent: "c")
         edit.addItem(withTitle: L("Einsetzen"), action: #selector(NSText.paste(_:)), keyEquivalent: "v")
         edit.addItem(withTitle: L("Alles auswählen"), action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        edit.addItem(.separator())
+        edit.addItem(withTitle: L("Fett"), action: #selector(RichTextView.toggleBoldText(_:)), keyEquivalent: "b")
+        edit.addItem(withTitle: L("Kursiv"), action: #selector(RichTextView.toggleItalicText(_:)), keyEquivalent: "i")
+        edit.addItem(withTitle: L("Unterstrichen"), action: #selector(RichTextView.toggleUnderlineText(_:)), keyEquivalent: "u")
+        edit.addItem(withTitle: L("Durchgestrichen"), action: #selector(RichTextView.toggleStrikeText(_:)), keyEquivalent: "X")
         editItem.submenu = edit
         main.addItem(editItem)
 

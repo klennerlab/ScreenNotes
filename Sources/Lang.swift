@@ -77,6 +77,8 @@ private let english: [String: String] = [
     "Stift: ": "Pen: ",
     "Letzten Strich zurücknehmen": "Undo last stroke",
     "Papierfarbe": "Paper colour",
+    "Fett": "Bold", "Kursiv": "Italic", "Unterstrichen": "Underline", "Durchgestrichen": "Strikethrough",
+    "Zettel löschen": "Delete note",
     "In Ordner": "Move to folder",
     "Lose Zettel (kein Ordner)": "Loose notes (no folder)",
     "Neu zerknittern": "Re-crumple",

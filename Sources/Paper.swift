@@ -170,55 +170,6 @@ struct InkLayer: View {
     }
 }
 
-// MARK: - Textfeld (schlankes NSTextView ohne Ränder, passend zur Anzeige)
-
-struct NoteTextView: NSViewRepresentable {
-    @Binding var text: String
-    var color: NSColor
-    var font: NSFont = NoteFont.ns
-    var ident = "noteText"
-
-    func makeCoordinator() -> Coordinator { Coordinator(self) }
-
-    func makeNSView(context: Context) -> NSScrollView {
-        let scroll = NSTextView.scrollableTextView()
-        scroll.drawsBackground = false
-        scroll.hasVerticalScroller = false
-        scroll.borderType = .noBorder
-        let tv = scroll.documentView as! NSTextView
-        tv.delegate = context.coordinator
-        tv.drawsBackground = false
-        tv.isRichText = false
-        tv.importsGraphics = false
-        tv.allowsUndo = true
-        tv.font = font
-        tv.textColor = color
-        tv.insertionPointColor = color
-        tv.textContainerInset = .zero
-        tv.textContainer?.lineFragmentPadding = 0
-        tv.identifier = NSUserInterfaceItemIdentifier(ident)
-        tv.string = text
-        return scroll
-    }
-
-    func updateNSView(_ scroll: NSScrollView, context: Context) {
-        context.coordinator.parent = self
-        let tv = scroll.documentView as! NSTextView
-        if tv.string != text { tv.string = text }
-        if tv.textColor != color { tv.textColor = color; tv.insertionPointColor = color }
-        if tv.font != font { tv.font = font }
-    }
-
-    final class Coordinator: NSObject, NSTextViewDelegate {
-        var parent: NoteTextView
-        init(_ p: NoteTextView) { parent = p }
-        func textDidChange(_ n: Notification) {
-            guard let tv = n.object as? NSTextView else { return }
-            parent.text = tv.string
-        }
-    }
-}
-
 // MARK: - AppKit-Griffe: Fenster ziehen, Größe ändern, Zettel abreißen
 
 struct WindowDragArea: NSViewRepresentable {
@@ -341,14 +292,9 @@ struct NoteCard: View {
     @ViewBuilder private var content: some View {
         ZStack(alignment: .topLeading) {
             if editable {
-                NoteTextView(text: $note.text, color: Palette.inkNSColor(note.textColor),
-                             font: NoteFont.ns.withSize(NoteFont.size * k), ident: mode == .zoom ? "zoomText" : "noteText")
-            } else {
-                Text(note.text)
-                    .font(Font(NoteFont.ns.withSize(NoteFont.size * k)))
-                    .foregroundColor(Palette.inkColor(note.textColor))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    .clipped()
+                NoteTextView(note: note, ident: mode == .zoom ? "zoomText" : "noteText", k: k)
+            } else if note.rich.length > 0 {
+                RichTextImage(text: note.rich, k: k)
             }
             InkLayer(note: note, interactive: editable && note.tool == .pen, scale: k)
         }
@@ -449,7 +395,7 @@ struct ToolTray: View {
     @State private var paper = false
 
     var body: some View {
-        HStack(spacing: 7) {
+        HStack(spacing: 5) {
             if paper {
                 ForEach(Palette.paper.indices, id: \.self) { i in
                     dot(Palette.paperColor(i), selected: note.color == i, name: L(Palette.paper[i].name)) { note.color = i }
@@ -470,10 +416,18 @@ struct ToolTray: View {
                     }
                     .buttonStyle(.plain).help(L("Letzten Strich zurücknehmen"))
                 }
+                if note.tool == .text {
+                    HStack(spacing: 1) {
+                        style("bold", note.bold, .bold, L("Fett") + " (⌘B)")
+                        style("italic", note.italic, .italic, L("Kursiv") + " (⌘I)")
+                        style("underline", note.underline, .underline, L("Unterstrichen") + " (⌘U)")
+                        style("strikethrough", note.strike, .strike, L("Durchgestrichen"))
+                    }
+                }
                 ForEach(Palette.ink.indices, id: \.self) { i in
                     dot(Palette.inkColor(i), selected: (note.tool == .text ? note.textColor : note.ink) == i,
                         name: L(note.tool == .text ? "Schrift: " : "Stift: ") + L(Palette.ink[i].name)) {
-                        if note.tool == .text { note.textColor = i } else { note.ink = i }
+                        if note.tool == .text { note.setTextColor(i) } else { note.ink = i }
                     }
                 }
             }
@@ -485,6 +439,11 @@ struct ToolTray: View {
                         .frame(width: 14, height: 14)
                 }
                 .buttonStyle(.plain).help(L("Papierfarbe"))
+                Button { Desktop.shared.delete(note) } label: {
+                    Image(systemName: "trash").font(.system(size: 11.5, weight: .semibold))
+                        .foregroundColor(.black.opacity(0.55)).frame(width: 20, height: 22).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).help(L("Zettel löschen"))
             }
         }
         .padding(.horizontal, 6)
@@ -505,6 +464,17 @@ struct ToolTray: View {
             .frame(width: 28, height: 22)
             .background(Capsule().fill(on ? Color.white : .clear).shadow(color: .black.opacity(on ? 0.2 : 0), radius: 1, y: 0.5))
             .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).help(help)
+    }
+
+    private func style(_ icon: String, _ on: Bool, _ s: TextStyle, _ help: String) -> some View {
+        Button { note.toggle(s) } label: {
+            Image(systemName: icon).font(.system(size: 11, weight: .semibold))
+                .foregroundColor(.black.opacity(on ? 0.9 : 0.5))
+                .frame(width: 21, height: 22)
+                .background(RoundedRectangle(cornerRadius: 5).fill(Color.black.opacity(on ? 0.13 : 0)))
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain).help(help)
     }
