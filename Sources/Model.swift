@@ -82,6 +82,7 @@ struct NoteData: Codable {
     var textColor: Int?
     var tool: Int? // 0 = Tippen, 1 = Stift – zuletzt benutztes Werkzeug
     var ink: Int?
+    var title: String?
 }
 
 final class Note: ObservableObject, Identifiable {
@@ -92,6 +93,7 @@ final class Note: ObservableObject, Identifiable {
     let created: Date
     @Published var folderID: UUID? { didSet { structureChanged?() } }
     @Published var color: Int
+    @Published var title: String // eigener Name; leer = Datum anzeigen
     @Published var textColor: Int
     @Published var text: String
     @Published var strokes: [Stroke]
@@ -112,7 +114,7 @@ final class Note: ObservableObject, Identifiable {
         id = d.id; created = d.created; folderID = d.folderID; color = d.color; text = d.text
         strokes = d.strokes; onDesktop = d.onDesktop; pinned = d.pinned; frame = d.frame
         rotation = d.rotation; seed = d.seed; textColor = d.textColor ?? 0
-        tool = d.tool == 1 ? .pen : .text; ink = d.ink ?? 0
+        tool = d.tool == 1 ? .pen : .text; ink = d.ink ?? 0; title = d.title ?? ""
     }
 
     convenience init(color: Int, folderID: UUID? = nil, frame: CGRect? = nil) {
@@ -124,7 +126,7 @@ final class Note: ObservableObject, Identifiable {
 
     var data: NoteData {
         NoteData(id: id, folderID: folderID, color: color, text: text, strokes: strokes, onDesktop: onDesktop,
-                 pinned: pinned, frame: frame, rotation: rotation, seed: seed, created: created, textColor: textColor, tool: tool == .pen ? 1 : 0, ink: ink)
+                 pinned: pinned, frame: frame, rotation: rotation, seed: seed, created: created, textColor: textColor, tool: tool == .pen ? 1 : 0, ink: ink, title: title.isEmpty ? nil : title)
     }
 
     var isEmpty: Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && strokes.isEmpty }

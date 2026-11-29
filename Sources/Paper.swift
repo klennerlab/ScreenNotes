@@ -531,6 +531,9 @@ struct NoteMenu: View {
         } else {
             Button(L("Auf den Desktop legen")) { Desktop.shared.place([note], focus: true) }
         }
+        Button(L("Zettel benennen …")) {
+            if let n = prompt(L("Zettel benennen"), value: note.title, allowEmpty: true) { note.title = n }
+        }
         Menu(L("In Ordner")) {
             Button(L("Lose Zettel (kein Ordner)")) { note.folderID = nil }
             ForEach(store.folders) { f in Button(f.name) { note.folderID = f.id } }

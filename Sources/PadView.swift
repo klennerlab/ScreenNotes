@@ -50,7 +50,7 @@ struct PadView: View {
             .background(Desk.surface)
             if ui.onboarding { Onboarding() }
         }
-        .frame(minWidth: 820, minHeight: 580)
+        .frame(minWidth: 940, minHeight: 580)
         .ignoresSafeArea()
         .id(ui.lang) // Sprache gewechselt → alles neu beschriften
         .environment(\.colorScheme, .light) // Papier und Schreibtisch bleiben hell, auch im Dunkelmodus
@@ -183,15 +183,16 @@ struct Shelf: View {
         let spread = list.filter(\.onDesktop)
         VStack(alignment: .leading, spacing: 0) {
             // Zeile 1: Was sehe ich?  ·  Aktionen dafür  ·  Sprache
-            HStack(alignment: .top, spacing: 6) {
-                Flow {
+            HStack(spacing: 6) {
+                Group {
                     chip(.all, L("Alle"), "square.stack")
                     chip(.desktop, L("Auf dem Desktop"), "macwindow")
-                    action(L("Alle auslegen"), "arrow.up.right", enabled: !collected.isEmpty,
+                    action(L("Auslegen"), "arrow.up.right", enabled: !collected.isEmpty,
                            help: L("Legt alle Zettel dieser Ansicht zurück an ihren Platz auf dem Desktop")) { Desktop.shared.place(collected) }
-                    action(L("Alle einsammeln"), "tray.and.arrow.down", enabled: !spread.isEmpty,
+                    action(L("Einsammeln"), "tray.and.arrow.down", enabled: !spread.isEmpty,
                            help: L("Holt alle Zettel dieser Ansicht vom Desktop zurück – sie bleiben hier gespeichert")) { Desktop.shared.collect(spread) }
                 }
+                .fixedSize()
                 Spacer(minLength: 4)
                 Menu {
                     ForEach([Lang.de, .en], id: \.self) { l in
@@ -206,25 +207,29 @@ struct Shelf: View {
             }
             .padding(.horizontal, 16).padding(.top, 14)
 
-            // Zeile 2: Ordner
-            Flow {
-                chip(.loose, L("Lose Zettel"), "tray")
-                ForEach(store.folders) { f in
-                    chip(.folder(f.id), f.name, "folder")
-                        .contextMenu {
-                            Button(L("Umbenennen …")) {
-                                if let n = prompt(L("Ordner umbenennen"), value: f.name) { store.renameFolder(f.id, to: n) }
-                            }
-                            Button(L("Ordner löschen (Zettel bleiben)")) {
-                                if place == .folder(f.id) { place = .all }
-                                store.deleteFolder(f.id)
+            // Zeile 2: Ordner – immer eine Zeile; bei vielen Ordnern seitlich scrollen
+            HStack(spacing: 6) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        chip(.loose, L("Lose Zettel"), "tray")
+                        ForEach(store.folders) { f in
+                            chip(.folder(f.id), f.name, "folder")
+                                .contextMenu { folderMenu(f) }
+                            if place == .folder(f.id) {
+                                Menu { folderMenu(f) } label: {
+                                    Image(systemName: "ellipsis.circle").font(.system(size: 14, weight: .medium))
+                                }
+                                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                                .help(L("Ordner umbenennen oder löschen"))
                             }
                         }
+                    }
+                    .fixedSize()
                 }
                 Button {
                     if let n = prompt(L("Neuer Ordner"), value: "") { place = .folder(store.addFolder(n).id) }
                 } label: {
-                    Label(L("Neuer Ordner"), systemImage: "plus").font(.system(size: 12, weight: .medium))
+                    Label(L("Neuer Ordner"), systemImage: "plus").font(.system(size: 12, weight: .medium)).lineLimit(1).fixedSize()
                         .foregroundColor(Desk.soft).padding(.horizontal, 10).frame(height: 26)
                         .overlay(Capsule().stroke(Color.black.opacity(0.2), style: StrokeStyle(lineWidth: 1, dash: [3, 3])))
                         .contentShape(Capsule())
@@ -251,7 +256,7 @@ struct Shelf: View {
                     }
                     .padding(.horizontal, 12).padding(.top, 4).padding(.bottom, 12)
                 }
-                Text(L("Doppelklick: auf den Desktop legen  ·  Ziehen: in einen Ordner sortieren  ·  Rechtsklick: mehr"))
+                Text(L("Doppelklick: auf den Desktop legen  ·  Klick auf den Namen: benennen  ·  Ziehen: in einen Ordner"))
                     .font(.system(size: 10.5)).foregroundColor(Desk.soft)
                     .frame(maxWidth: .infinity).padding(.vertical, 8)
             }
@@ -260,9 +265,19 @@ struct Shelf: View {
         .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.black.opacity(0.06)))
     }
 
+    @ViewBuilder private func folderMenu(_ f: Folder) -> some View {
+        Button(L("Umbenennen …")) {
+            if let n = prompt(L("Ordner umbenennen"), value: f.name) { store.renameFolder(f.id, to: n) }
+        }
+        Button(L("Ordner löschen (Zettel bleiben)")) {
+            if place == .folder(f.id) { place = .loose }
+            store.deleteFolder(f.id)
+        }
+    }
+
     private func action(_ title: String, _ icon: String, enabled: Bool, help: String, _ run: @escaping () -> Void) -> some View {
         Button(action: run) {
-            Label(title, systemImage: icon).font(.system(size: 12, weight: .medium))
+            Label(title, systemImage: icon).font(.system(size: 12, weight: .medium)).lineLimit(1)
                 .foregroundColor(Desk.ink).padding(.horizontal, 10).frame(height: 26)
                 .overlay(Capsule().stroke(Color.black.opacity(0.28), lineWidth: 1))
                 .contentShape(Capsule())
@@ -304,6 +319,8 @@ struct NoteThumb: View {
     @ObservedObject var store = Store.shared
     var showFolder: Bool
     @State private var hovering = false
+    @State private var renaming = false
+    @FocusState private var nameFocus: Bool
 
     var body: some View {
         let w: CGFloat = 140
@@ -328,12 +345,31 @@ struct NoteThumb: View {
                         .padding(13)
                     }
                 }
-            HStack(spacing: 4) {
-                if note.onDesktop { Image(systemName: note.pinned ? "pin.fill" : "macwindow") }
-                Text(caption).lineLimit(1)
+            if renaming {
+                TextField(L("Name"), text: $note.title)
+                    .textFieldStyle(.plain).multilineTextAlignment(.center)
+                    .font(.system(size: 11, weight: .medium)).foregroundColor(Desk.ink)
+                    .padding(.horizontal, 6).frame(width: w - 16, height: 20)
+                    .background(RoundedRectangle(cornerRadius: 5).fill(Color.white))
+                    .overlay(RoundedRectangle(cornerRadius: 5).stroke(Color.black.opacity(0.25)))
+                    .focused($nameFocus)
+                    .onSubmit { renaming = false }
+                    .onChange(of: nameFocus) { if !$0 { renaming = false } }
+                    .onAppear { nameFocus = true }
+            } else {
+                Button { renaming = true } label: {
+                    HStack(spacing: 4) {
+                        if note.onDesktop { Image(systemName: note.pinned ? "pin.fill" : "macwindow") }
+                        Text(caption).lineLimit(1)
+                    }
+                    .font(.system(size: 11, weight: note.title.isEmpty ? .regular : .semibold))
+                    .foregroundColor(note.title.isEmpty && !note.onDesktop ? Desk.soft : Desk.ink)
+                    .frame(width: w - 8, height: 20)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(L("Klicken, um dem Zettel einen Namen zu geben") + (note.onDesktop ? " · " + L("liegt auf dem Desktop") : ""))
             }
-            .font(.system(size: 10.5, weight: note.onDesktop ? .semibold : .regular))
-            .foregroundColor(note.onDesktop ? Desk.ink : Desk.soft)
         }
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
@@ -342,12 +378,11 @@ struct NoteThumb: View {
         .contextMenu { NoteMenu(note: note) }
     }
 
+    /// Eigener Name – sonst das Datum.
     private var caption: String {
-        var parts: [String] = []
-        if note.onDesktop { parts.append(L("liegt auf dem Desktop")) }
-        else if showFolder { parts.append(store.folderName(note.folderID)) }
-        else { parts.append(note.created.formatted(date: .abbreviated, time: .omitted)) }
-        return parts.joined(separator: " · ")
+        if !note.title.isEmpty { return note.title }
+        return note.created.formatted(.dateTime.day().month(.abbreviated).year()
+            .locale(Locale(identifier: Lang.current == .de ? "de_DE" : "en_US")))
     }
 }
 
@@ -503,7 +538,7 @@ struct Onboarding: View {
 
 // MARK: - Kleinkram
 
-func prompt(_ title: String, value: String) -> String? {
+func prompt(_ title: String, value: String, allowEmpty: Bool = false) -> String? {
     let a = NSAlert()
     a.messageText = title
     let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
@@ -515,5 +550,5 @@ func prompt(_ title: String, value: String) -> String? {
     a.window.initialFirstResponder = field
     guard a.runModal() == .alertFirstButtonReturn else { return nil }
     let name = field.stringValue.trimmingCharacters(in: .whitespaces)
-    return name.isEmpty ? nil : name
+    return name.isEmpty && !allowEmpty ? nil : name
 }
