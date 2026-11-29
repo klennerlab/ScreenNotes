@@ -1,0 +1,146 @@
+import AppKit
+import ServiceManagement
+import SwiftUI
+
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+    private var padWindow: NSWindow?
+    private var statusItem: NSStatusItem?
+    private let store = Store.shared
+
+    func applicationDidFinishLaunching(_ n: Notification) {
+        buildMainMenu()
+        buildStatusItem()
+        Desktop.shared.start()
+        if store.isFirstLaunch { placeWelcomeNote() }
+        showPad()
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ s: NSApplication) -> Bool { false }
+    func applicationShouldHandleReopen(_ s: NSApplication, hasVisibleWindows: Bool) -> Bool { showPad(); return true }
+    func applicationWillTerminate(_ n: Notification) { store.save() }
+
+    @objc func showPad() {
+        if padWindow == nil {
+            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 640),
+                             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+                             backing: .buffered, defer: false)
+            w.title = "ScreenNotes"
+            w.titlebarAppearsTransparent = true
+            w.titleVisibility = .hidden
+            w.isReleasedWhenClosed = false
+            w.contentView = NSHostingView(rootView: PadView())
+            w.center()
+            w.setFrameAutosaveName("PadWindow")
+            padWindow = w
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        padWindow?.makeKeyAndOrderFront(nil)
+    }
+
+    @objc func newNote() { Desktop.shared.newNote(color: store.draft.color) }
+    @objc func collectAll() { Desktop.shared.collectAll() }
+    @objc func spreadAll() { Desktop.shared.place(store.notes.filter { !$0.onDesktop }) }
+    @objc func tidyUp() { Desktop.shared.tidyUp() }
+    @objc func showData() { NSWorkspace.shared.activateFileViewerSelecting([store.fileURL]) }
+
+    @objc func toggleLogin() {
+        let s = SMAppService.mainApp
+        do {
+            if s.status == .enabled { try s.unregister() } else { try s.register() }
+        } catch {
+            let a = NSAlert()
+            a.messageText = "Autostart nicht möglich"
+            a.informativeText = "Leg ScreenNotes in den Ordner „Programme“ und versuch es nochmal.\n\(error.localizedDescription)"
+            a.runModal()
+        }
+    }
+
+    private func placeWelcomeNote() {
+        let n = Note(color: 0, frame: Desktop.shared.scatterFrame())
+        n.text = "Hallo! 👋\n\nZieh mich oben am Klebestreifen herum.\n📌 = vorne anpinnen\n✎ = mit der Hand schreiben\nRechtsklick für mehr."
+        store.add(n)
+        Desktop.shared.place([n])
+    }
+
+    // MARK: Menüs
+
+    private func buildMainMenu() {
+        let main = NSMenu()
+
+        let appItem = NSMenuItem()
+        let app = NSMenu()
+        app.addItem(withTitle: "Über ScreenNotes", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        app.addItem(.separator())
+        app.addItem(withTitle: "ScreenNotes ausblenden", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        app.addItem(.separator())
+        app.addItem(withTitle: "ScreenNotes beenden", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appItem.submenu = app
+        main.addItem(appItem)
+
+        let fileItem = NSMenuItem()
+        let file = NSMenu(title: "Ablage")
+        file.addItem(withTitle: "Neuer Zettel auf dem Desktop", action: #selector(newNote), keyEquivalent: "n")
+        file.addItem(withTitle: "Notizblock öffnen", action: #selector(showPad), keyEquivalent: "0")
+        file.addItem(.separator())
+        file.addItem(withTitle: "Fenster schließen", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        fileItem.submenu = file
+        main.addItem(fileItem)
+
+        let editItem = NSMenuItem()
+        let edit = NSMenu(title: "Bearbeiten")
+        edit.addItem(withTitle: "Widerrufen", action: Selector(("undo:")), keyEquivalent: "z")
+        edit.addItem(withTitle: "Wiederholen", action: Selector(("redo:")), keyEquivalent: "Z")
+        edit.addItem(.separator())
+        edit.addItem(withTitle: "Ausschneiden", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(withTitle: "Kopieren", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: "Einsetzen", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: "Alles auswählen", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        editItem.submenu = edit
+        main.addItem(editItem)
+
+        let notesItem = NSMenuItem()
+        let notes = NSMenu(title: "Zettel")
+        addDesktopActions(to: notes)
+        notesItem.submenu = notes
+        main.addItem(notesItem)
+
+        NSApp.mainMenu = main
+    }
+
+    private func addDesktopActions(to m: NSMenu) {
+        m.addItem(withTitle: "Alle auf dem Desktop verteilen", action: #selector(spreadAll), keyEquivalent: "")
+        m.addItem(withTitle: "Alle einsammeln", action: #selector(collectAll), keyEquivalent: "")
+        m.addItem(withTitle: "Desktop aufräumen", action: #selector(tidyUp), keyEquivalent: "")
+    }
+
+    private func buildStatusItem() {
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        item.button?.image = NSImage(systemSymbolName: "note.text", accessibilityDescription: "ScreenNotes")
+        let m = NSMenu()
+        m.delegate = self
+        item.menu = m
+        statusItem = item
+    }
+
+    func menuNeedsUpdate(_ m: NSMenu) {
+        guard m === statusItem?.menu else { return }
+        m.removeAllItems()
+        m.addItem(withTitle: "Notizblock öffnen", action: #selector(showPad), keyEquivalent: "")
+        m.addItem(withTitle: "Neuer Zettel", action: #selector(newNote), keyEquivalent: "")
+        m.addItem(.separator())
+        addDesktopActions(to: m)
+        m.addItem(.separator())
+        let login = m.addItem(withTitle: "Beim Anmelden starten", action: #selector(toggleLogin), keyEquivalent: "")
+        login.state = SMAppService.mainApp.status == .enabled ? .on : .off
+        m.addItem(withTitle: "Datenordner zeigen", action: #selector(showData), keyEquivalent: "")
+        m.addItem(.separator())
+        m.addItem(withTitle: "Beenden", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
+        for i in m.items where i.action != #selector(NSApplication.terminate(_:)) { i.target = self }
+    }
+}
+
+let app = NSApplication.shared
+let delegate = AppDelegate()
+app.delegate = delegate
+app.setActivationPolicy(.regular)
+app.run()
