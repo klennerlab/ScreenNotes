@@ -83,7 +83,7 @@ struct NoteData: Codable {
 }
 
 final class Note: ObservableObject, Identifiable {
-    /// Fenstergröße: Papier 230×230 + Rand für Schatten/Drehung + Platz für die Werkzeugleiste darunter
+    /// Fenstergröße: Papier 230×230 + Rand für Schatten/Drehung + Platz für die Werkzeugleiste darüber
     static let defaultSize = CGSize(width: 262, height: 262 + NoteCard.tray)
 
     let id: UUID
@@ -164,19 +164,18 @@ final class Store: ObservableObject {
 
         if let raw = try? Data(contentsOf: url), let lib = try? JSONDecoder().decode(Library.self, from: raw) {
             folders = lib.folders
-            // v1 → v2: Fenster haben unten Platz für die Werkzeugleiste bekommen
+            // Ältere Dateien: Fenster haben oben Platz für die Werkzeugleiste bekommen
             let grow: (NoteData) -> NoteData = { d in
-                guard lib.version < 2 else { return d }
                 var d = d
-                d.frame.size.height += NoteCard.tray
-                d.frame.origin.y -= NoteCard.tray
+                if lib.version < 2 { d.frame.size.height += NoteCard.tray } // v1: noch ohne Leisten-Platz
+                else if lib.version == 2 { d.frame.origin.y += NoteCard.tray } // v2: Leiste war unten, jetzt oben
                 return d
             }
             if let d = lib.draft { draft = Note(data: grow(d)) }
             lib.notes.forEach { attach(Note(data: grow($0))) }
         } else {
             isFirstLaunch = true
-            folders = [Folder(name: "Ideen"), Folder(name: "To-dos")]
+            folders = [Folder(name: L("Ideen")), Folder(name: "To-dos")]
         }
         watch(draft)
     }
@@ -236,7 +235,7 @@ final class Store: ObservableObject {
     }
 
     func folderName(_ id: UUID?) -> String {
-        guard let id, let f = folders.first(where: { $0.id == id }) else { return "Lose Zettel" }
+        guard let id, let f = folders.first(where: { $0.id == id }) else { return L("Lose Zettel") }
         return f.name
     }
 
@@ -249,7 +248,7 @@ final class Store: ObservableObject {
 
     func save() {
         pendingSave?.cancel()
-        let lib = Library(version: 2, folders: folders, notes: notes.map(\.data), draft: draft.data)
+        let lib = Library(version: 3, folders: folders, notes: notes.map(\.data), draft: draft.data)
         guard let raw = try? JSONEncoder().encode(lib) else { return }
         try? raw.write(to: url, options: .atomic)
     }

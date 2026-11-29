@@ -9,9 +9,22 @@ enum Place: Hashable {
 final class UIState: ObservableObject {
     static let shared = UIState()
     @Published var onboarding = !UserDefaults.standard.bool(forKey: "onboarded")
+    @Published var lang = Lang.current
+
+    func setLang(_ l: Lang) {
+        Lang.current = l
+        UserDefaults.standard.set(l.rawValue, forKey: "lang")
+        let store = Store.shared
+        for f in store.folders where f.name == "Ideen" || f.name == "Ideas" { store.renameFolder(f.id, to: L("Ideen")) }
+        lang = l
+        (NSApp.delegate as? AppDelegate)?.buildMainMenu()
+    }
+
     func finishOnboarding() {
+        let first = !UserDefaults.standard.bool(forKey: "onboarded")
         UserDefaults.standard.set(true, forKey: "onboarded")
         onboarding = false
+        if first, Store.shared.isFirstLaunch { (NSApp.delegate as? AppDelegate)?.placeWelcomeNote() }
     }
 }
 
@@ -39,6 +52,7 @@ struct PadView: View {
         }
         .frame(minWidth: 820, minHeight: 580)
         .ignoresSafeArea()
+        .id(ui.lang) // Sprache gewechselt → alles neu beschriften
         .environment(\.colorScheme, .light) // Papier und Schreibtisch bleiben hell, auch im Dunkelmodus
     }
 }
@@ -69,12 +83,14 @@ struct NotepadPanel: View {
     var body: some View {
         let draft = store.draft
         let paper = Note.defaultSize.width - 2 * NoteCard.inset
-        VStack(spacing: 14) {
+        let list = notes(in: place, store)
+        VStack(spacing: 12) {
             Spacer(minLength: 30)
             VStack(spacing: 3) {
-                Text("Notizblock").font(.system(size: 17, weight: .semibold)).foregroundColor(Desk.ink)
-                Text("Schreib etwas – dann abreißen.").font(.system(size: 12)).foregroundColor(Desk.soft)
+                Text(L("Notizblock")).font(.system(size: 17, weight: .semibold)).foregroundColor(Desk.ink)
+                Text(L("Schreib etwas – dann abreißen.")).font(.system(size: 12)).foregroundColor(Desk.soft)
             }
+            ToolTray(note: draft, paperSwitch: false).padding(.top, 4)
             ZStack {
                 ForEach((1 ... 5).reversed(), id: \.self) { i in // die Blätter darunter
                     PaperShape(seed: UInt64(i) &* 7919)
@@ -91,17 +107,14 @@ struct NotepadPanel: View {
                     .frame(width: paper + 2 * NoteCard.inset, height: paper + 2 * NoteCard.inset)
                     .id(draft.id)
             }
-            .frame(height: paper + 2 * NoteCard.inset + 6)
+            .frame(height: paper + 2 * NoteCard.inset)
 
-            VStack(spacing: 10) {
-                labeled("Schreiben") { ToolTray(note: draft, paperSwitch: false) }
-                labeled("Papier") { ColorRow(selection: Binding(get: { draft.color }, set: { draft.color = $0 }), size: 19) }
-            }
+            ColorRow(selection: Binding(get: { draft.color }, set: { draft.color = $0 }), size: 19)
 
             Button {
                 Desktop.shared.tearOffToScreen(folderID: folderID(for: place))
             } label: {
-                Label("Abreißen & auf den Desktop", systemImage: "arrow.up.right")
+                Label(L("Abreißen & auf den Desktop"), systemImage: "arrow.up.right")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundColor(.white)
                     .frame(width: 236, height: 36)
@@ -109,19 +122,49 @@ struct NotepadPanel: View {
             }
             .buttonStyle(.plain)
             .keyboardShortcut(.return, modifiers: .command)
-            .padding(.top, 4)
+            .padding(.top, 6)
 
-            Text("… oder den Zettel oben am Streifen anfassen\nund direkt an seinen Platz ziehen.")
+            Text(L("… oder den Zettel oben am Streifen anfassen\nund direkt an seinen Platz ziehen."))
                 .font(.system(size: 11)).foregroundColor(Desk.soft).multilineTextAlignment(.center)
-            Spacer(minLength: 16)
+            Spacer(minLength: 10)
+            Text(summary(list.count, list.filter(\.onDesktop).count))
+                .font(.system(size: 11.5, weight: .medium)).foregroundColor(Desk.soft)
+                .padding(.bottom, 16)
         }
         .frame(maxWidth: .infinity)
     }
 
-    private func labeled<V: View>(_ title: String, @ViewBuilder _ content: () -> V) -> some View {
-        VStack(spacing: 5) {
-            Text(title.uppercased()).font(.system(size: 9.5, weight: .semibold)).kerning(0.8).foregroundColor(Desk.soft)
-            content()
+    private func summary(_ total: Int, _ onDesktop: Int) -> String {
+        if total == 0 { return L("Keine Zettel") }
+        let t = total == 1 ? L("1 Zettel") : "\(total) " + (Lang.current == .de ? "Zettel" : "notes")
+        return onDesktop == 0 ? t : "\(t) · \(onDesktop) " + L("auf dem Desktop")
+    }
+}
+
+/// Umbrechende Zeile – damit alle Ordner sichtbar bleiben.
+struct Flow: Layout {
+    var spacing: CGFloat = 6
+
+    private func arrange(_ width: CGFloat, _ subviews: Subviews) -> (points: [CGPoint], size: CGSize) {
+        var pts: [CGPoint] = [], x: CGFloat = 0, y: CGFloat = 0, rowH: CGFloat = 0, maxX: CGFloat = 0
+        for v in subviews {
+            let s = v.sizeThatFits(.unspecified)
+            if x > 0, x + s.width > width { x = 0; y += rowH + spacing; rowH = 0 }
+            pts.append(CGPoint(x: x, y: y))
+            x += s.width + spacing
+            rowH = max(rowH, s.height)
+            maxX = max(maxX, x - spacing)
+        }
+        return (pts, CGSize(width: maxX, height: y + rowH))
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        arrange(proposal.width ?? .infinity, subviews).size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (i, p) in arrange(bounds.width, subviews).points.enumerated() {
+            subviews[i].place(at: CGPoint(x: bounds.minX + p.x, y: bounds.minY + p.y), proposal: .unspecified)
         }
     }
 }
@@ -137,54 +180,68 @@ struct Shelf: View {
         let collected = list.filter { !$0.onDesktop }
         let spread = list.filter(\.onDesktop)
         VStack(alignment: .leading, spacing: 0) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
-                    chip(.all, "Alle", "square.stack")
-                    chip(.desktop, "Auf dem Desktop", "macwindow")
-                    Rectangle().fill(Color.black.opacity(0.12)).frame(width: 1, height: 16).padding(.horizontal, 3)
-                    chip(.loose, "Lose Zettel", "tray")
-                    ForEach(store.folders) { f in
-                        chip(.folder(f.id), f.name, "folder")
-                            .contextMenu {
-                                Button("Umbenennen …") {
-                                    if let n = prompt("Ordner umbenennen", value: f.name) { store.renameFolder(f.id, to: n) }
-                                }
-                                Button("Ordner löschen (Zettel bleiben)") {
-                                    if place == .folder(f.id) { place = .all }
-                                    store.deleteFolder(f.id)
-                                }
-                            }
-                    }
-                    Button {
-                        if let n = prompt("Neuer Ordner", value: "") { place = .folder(store.addFolder(n).id) }
-                    } label: {
-                        Label("Ordner", systemImage: "plus").font(.system(size: 12, weight: .medium))
-                            .foregroundColor(Desk.soft).padding(.horizontal, 9).frame(height: 26)
-                            .overlay(Capsule().stroke(Color.black.opacity(0.18), style: StrokeStyle(lineWidth: 1, dash: [3, 3])))
-                            .contentShape(Capsule())
-                    }
-                    .buttonStyle(.plain).help("Neuen Ordner anlegen")
-                }
-                .padding(.horizontal, 16).padding(.vertical, 2)
-            }
-            .padding(.top, 14)
-
-            HStack {
-                Text(summary(list.count, spread.count)).font(.system(size: 12)).foregroundColor(Desk.soft)
+            // Zeile 1: Was sehe ich?  ·  Sprache
+            HStack(spacing: 6) {
+                chip(.all, L("Alle"), "square.stack")
+                chip(.desktop, L("Auf dem Desktop"), "macwindow")
                 Spacer()
-                action("Alle auslegen", "arrow.up.right", enabled: !collected.isEmpty,
-                       help: "Legt alle Zettel dieser Ansicht zurück an ihren Platz auf dem Desktop") { Desktop.shared.place(collected) }
-                action("Alle einsammeln", "tray.and.arrow.down", enabled: !spread.isEmpty,
-                       help: "Holt alle Zettel dieser Ansicht vom Desktop zurück – sie bleiben hier gespeichert") { Desktop.shared.collect(spread) }
+                Menu {
+                    ForEach([Lang.de, .en], id: \.self) { l in
+                        Button { UIState.shared.setLang(l) } label: { Text((Lang.current == l ? "✓ " : "") + l.label) }
+                    }
+                } label: {
+                    Label(Lang.current.rawValue.uppercased(), systemImage: "globe").font(.system(size: 12, weight: .medium))
+                }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                .help("Sprache / Language")
             }
-            .padding(.horizontal, 18).padding(.top, 12).padding(.bottom, 6)
+            .padding(.horizontal, 16).padding(.top, 14)
+
+            // Zeile 2: Aktionen für diese Ansicht
+            HStack(spacing: 6) {
+                action(L("Alle auslegen"), "arrow.up.right", enabled: !collected.isEmpty,
+                       help: L("Legt alle Zettel dieser Ansicht zurück an ihren Platz auf dem Desktop")) { Desktop.shared.place(collected) }
+                action(L("Alle einsammeln"), "tray.and.arrow.down", enabled: !spread.isEmpty,
+                       help: L("Holt alle Zettel dieser Ansicht vom Desktop zurück – sie bleiben hier gespeichert")) { Desktop.shared.collect(spread) }
+                Spacer()
+            }
+            .padding(.horizontal, 16).padding(.top, 8)
+
+            // Zeile 3: Ordner
+            Flow {
+                chip(.loose, L("Lose Zettel"), "tray")
+                ForEach(store.folders) { f in
+                    chip(.folder(f.id), f.name, "folder")
+                        .contextMenu {
+                            Button(L("Umbenennen …")) {
+                                if let n = prompt(L("Ordner umbenennen"), value: f.name) { store.renameFolder(f.id, to: n) }
+                            }
+                            Button(L("Ordner löschen (Zettel bleiben)")) {
+                                if place == .folder(f.id) { place = .all }
+                                store.deleteFolder(f.id)
+                            }
+                        }
+                }
+                Button {
+                    if let n = prompt(L("Neuer Ordner"), value: "") { place = .folder(store.addFolder(n).id) }
+                } label: {
+                    Label(L("Neuer Ordner"), systemImage: "plus").font(.system(size: 12, weight: .medium))
+                        .foregroundColor(Desk.soft).padding(.horizontal, 10).frame(height: 26)
+                        .overlay(Capsule().stroke(Color.black.opacity(0.2), style: StrokeStyle(lineWidth: 1, dash: [3, 3])))
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 10)
+
+            Rectangle().fill(Color.black.opacity(0.07)).frame(height: 1).padding(.horizontal, 16).padding(.bottom, 6)
 
             if list.isEmpty {
                 VStack(spacing: 8) {
                     Image(systemName: "note.text").font(.system(size: 32)).foregroundColor(Desk.soft.opacity(0.6))
-                    Text("Hier liegt noch nichts.").font(.system(size: 14, weight: .semibold)).foregroundColor(Desk.soft)
-                    Text(place == .desktop ? "Reiß links einen Zettel ab und leg ihn auf den Desktop."
-                        : "Zettel landen hier, wenn du sie einsammelst\noder auf diesen Reiter ziehst.")
+                    Text(L("Hier liegt noch nichts.")).font(.system(size: 14, weight: .semibold)).foregroundColor(Desk.soft)
+                    Text(place == .desktop ? L("Reiß links einen Zettel ab und leg ihn auf den Desktop.")
+                        : L("Zettel landen hier, wenn du sie einsammelst\noder auf diesen Reiter ziehst."))
                         .font(.system(size: 12)).foregroundColor(Desk.soft).multilineTextAlignment(.center)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -195,19 +252,13 @@ struct Shelf: View {
                     }
                     .padding(.horizontal, 12).padding(.top, 4).padding(.bottom, 12)
                 }
-                Text("Doppelklick: auf den Desktop legen  ·  Ziehen: in einen Ordner sortieren  ·  Rechtsklick: mehr")
+                Text(L("Doppelklick: auf den Desktop legen  ·  Ziehen: in einen Ordner sortieren  ·  Rechtsklick: mehr"))
                     .font(.system(size: 10.5)).foregroundColor(Desk.soft)
                     .frame(maxWidth: .infinity).padding(.vertical, 8)
             }
         }
         .background(RoundedRectangle(cornerRadius: 14).fill(Color.white.opacity(0.62)))
         .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.black.opacity(0.06)))
-    }
-
-    private func summary(_ total: Int, _ onDesktop: Int) -> String {
-        if total == 0 { return "Keine Zettel" }
-        let t = total == 1 ? "1 Zettel" : "\(total) Zettel"
-        return onDesktop == 0 ? t : "\(t) · \(onDesktop) auf dem Desktop"
     }
 
     private func action(_ title: String, _ icon: String, enabled: Bool, help: String, _ run: @escaping () -> Void) -> some View {
@@ -260,7 +311,7 @@ struct NoteThumb: View {
         let s = w / max(note.frame.width, 1)
         VStack(spacing: 2) {
             NoteCard(note: note, mode: .thumb)
-                .frame(width: note.frame.width, height: note.frame.height)
+                .frame(width: note.frame.width, height: note.frame.height - NoteCard.tray)
                 .scaleEffect(s, anchor: .topLeading)
                 .frame(width: w, height: (note.frame.height - NoteCard.tray) * s, alignment: .topLeading)
                 .allowsHitTesting(false)
@@ -274,7 +325,7 @@ struct NoteThumb: View {
                                 .frame(width: 24, height: 24).background(Circle().fill(Color.black.opacity(0.7)))
                         }
                         .buttonStyle(.plain)
-                        .help(note.onDesktop ? "Einsammeln" : "Auf den Desktop legen")
+                        .help(note.onDesktop ? L("Einsammeln") : L("Auf den Desktop legen"))
                         .padding(13)
                     }
                 }
@@ -294,7 +345,7 @@ struct NoteThumb: View {
 
     private var caption: String {
         var parts: [String] = []
-        if note.onDesktop { parts.append("liegt auf dem Desktop") }
+        if note.onDesktop { parts.append(L("liegt auf dem Desktop")) }
         else if showFolder { parts.append(store.folderName(note.folderID)) }
         else { parts.append(note.created.formatted(date: .abbreviated, time: .omitted)) }
         return parts.joined(separator: " · ")
@@ -305,22 +356,24 @@ struct NoteThumb: View {
 
 struct Onboarding: View {
     @State private var step: Int
+    @State private var pickedLang = Lang.current
     init(initial: Int = 0) { _step = State(initialValue: initial) }
     @StateObject private var demo: Note = {
         let n = Note(color: 4)
-        n.text = "Probier's aus:\nA = tippen\nStift = malen"
+        n.text = L("Aa = tippen\nStift = malen")
         n.strokes = [Stroke(points: (0 ..< 46).map { CGPoint(x: 96 + Double($0) * 2.2, y: 132 + sin(Double($0) / 3.4) * 9) }, ink: 1, width: 2.3)]
         n.ink = 1
         return n
     }()
 
-    private let pages: [(title: String, text: String)] = [
-        ("Willkommen bei ScreenNotes", "Post-its für deinen Bildschirm. Links liegt dein Notizblock: Farbe wählen, etwas draufschreiben – fertig ist der Zettel."),
-        ("Abreißen & hinkleben", "Fass den Zettel oben am Streifen an und zieh ihn an irgendeine Stelle auf deinem Desktop. Oder klick einfach auf „Abreißen“."),
-        ("Tippen oder malen", "Klick einen Zettel an, dann erscheint darunter die Leiste. „A“ heißt tippen, der Stift heißt malen. Die Punkte daneben sind die Schrift- bzw. Stiftfarbe, das Quadrat ganz rechts die Papierfarbe."),
-        ("Anpinnen & einsammeln", "Zettel liegen auf dem Hintergrund, hinter deinen Fenstern. Die Nadel pinnt einen Zettel über alle Fenster. Das Ablage-Symbol sammelt ihn ein – er bleibt in der Ablage gespeichert und lässt sich jederzeit wieder auslegen."),
-        ("Du findest mich hier", "Den Notizblock öffnest du über das Zettel-Symbol oben in der Menüleiste oder über das Dock. Diese Einführung gibt es dort auch noch einmal."),
-    ]
+    private var pages: [(title: String, text: String)] { [
+        ("Sprache · Language", "In welcher Sprache möchtest du ScreenNotes nutzen?\nWhich language would you like to use?"),
+        (L("Willkommen bei ScreenNotes"), L("Post-its für deinen Bildschirm. Links liegt dein Notizblock: Farbe wählen, etwas draufschreiben – fertig ist der Zettel.")),
+        (L("Abreißen & hinkleben"), L("Fass den Zettel oben am Streifen an und zieh ihn an irgendeine Stelle auf deinem Desktop. Oder klick einfach auf „Abreißen“.")),
+        (L("Tippen oder malen"), L("Klick einen Zettel an, dann erscheint darüber die Leiste. „Aa“ heißt tippen, der Stift heißt malen. Die Punkte daneben sind die Schrift- bzw. Stiftfarbe, das Quadrat ganz rechts die Papierfarbe.")),
+        (L("Verschieben, anpinnen, einsammeln"), L("Zum Verschieben ziehst du den Zettel oben am Streifen. Die Nadel pinnt ihn über alle Fenster – sonst liegt er auf dem Hintergrund. Das Ablage-Symbol sammelt ihn ein: Er bleibt gespeichert und lässt sich jederzeit wieder auslegen.")),
+        (L("Du findest mich hier"), L("Den Notizblock öffnest du über das Zettel-Symbol oben in der Menüleiste oder über das Dock. Dort kannst du auch die Sprache ändern und diese Einführung noch einmal ansehen.")),
+    ] }
 
     var body: some View {
         ZStack {
@@ -333,11 +386,11 @@ struct Onboarding: View {
                     Text(pages[step].title).font(.system(size: 19, weight: .bold)).foregroundColor(Desk.ink)
                     Text(pages[step].text).font(.system(size: 13)).foregroundColor(Desk.ink.opacity(0.8))
                         .multilineTextAlignment(.center).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
-                        .frame(height: 76, alignment: .top)
+                        .frame(height: 78, alignment: .top)
                     HStack {
-                        Button("Überspringen") { UIState.shared.finishOnboarding() }
+                        Button(L("Überspringen")) { UIState.shared.finishOnboarding() }
                             .buttonStyle(.plain).font(.system(size: 12)).foregroundColor(Desk.soft)
-                            .opacity(step < pages.count - 1 ? 1 : 0)
+                            .opacity(step > 0 && step < pages.count - 1 ? 1 : 0)
                         Spacer()
                         HStack(spacing: 5) {
                             ForEach(pages.indices, id: \.self) { i in
@@ -346,12 +399,12 @@ struct Onboarding: View {
                         }
                         Spacer()
                         if step > 0 {
-                            Button("Zurück") { step -= 1 }.buttonStyle(.plain).font(.system(size: 12)).foregroundColor(Desk.soft)
+                            Button(L("Zurück")) { step -= 1 }.buttonStyle(.plain).font(.system(size: 12)).foregroundColor(Desk.soft)
                         }
                         Button {
                             if step < pages.count - 1 { step += 1 } else { UIState.shared.finishOnboarding() }
                         } label: {
-                            Text(step < pages.count - 1 ? "Weiter" : "Los geht's")
+                            Text(step < pages.count - 1 ? L("Weiter") : L("Los geht's"))
                                 .font(.system(size: 13, weight: .semibold)).foregroundColor(.white)
                                 .padding(.horizontal, 16).frame(height: 30)
                                 .background(Capsule().fill(Color.black.opacity(0.82)))
@@ -384,13 +437,33 @@ struct Onboarding: View {
     @ViewBuilder private var illustration: some View {
         switch step {
         case 0:
+            HStack(spacing: 18) {
+                ForEach([Lang.en, .de], id: \.self) { l in
+                    Button { UIState.shared.setLang(l); pickedLang = l } label: {
+                        VStack(spacing: 8) {
+                            Text(l == .de ? "Hallo!" : "Hello!").font(Font(NoteFont.ns)).foregroundColor(Desk.ink)
+                            Text(l.label).font(.system(size: 13, weight: .semibold)).foregroundColor(Desk.ink)
+                        }
+                        .frame(width: 130, height: 130)
+                        .background(PaperView(color: l == .de ? 0 : 4, seed: l == .de ? 31 : 32))
+                        .rotationEffect(.degrees(l == .de ? 2 : -2))
+                        .overlay(alignment: .topTrailing) {
+                            if pickedLang == l {
+                                Image(systemName: "checkmark.circle.fill").font(.system(size: 20)).foregroundColor(.black.opacity(0.8)).padding(6)
+                            }
+                        }
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        case 1:
             ZStack {
                 sheet(2, 11).rotationEffect(.degrees(-9)).offset(x: -96, y: 8)
                 sheet(4, 12).rotationEffect(.degrees(7)).offset(x: 96, y: 4)
                 sheet(0, 13, size: 150).rotationEffect(.degrees(-2))
-                    .overlay(Text("Hallo! 👋").font(Font(NoteFont.ns)).foregroundColor(Desk.ink).rotationEffect(.degrees(-2)))
+                    .overlay(Text(L("Hallo! 👋")).font(Font(NoteFont.ns)).foregroundColor(Desk.ink).rotationEffect(.degrees(-2)))
             }
-        case 1:
+        case 2:
             ZStack {
                 ZStack {
                     ForEach(1 ..< 4) { i in PaperShape(seed: UInt64(i)).fill(Palette.paperColor(0)).brightness(-0.02 * Double(i)).frame(width: 120, height: 120).offset(y: CGFloat(4 - i) * 2) }
@@ -400,16 +473,17 @@ struct Onboarding: View {
                 sheet(0, 22, size: 110).rotationEffect(.degrees(8)).offset(x: 104, y: -22)
                     .overlay(Image(systemName: "hand.draw.fill").font(.system(size: 22)).foregroundColor(.black.opacity(0.6)).offset(x: 104, y: -70))
             }
-        case 2:
-            VStack(spacing: 4) {
-                NoteCard(note: demo, mode: .pad).frame(width: 232, height: 186)
-                ToolTray(note: demo)
-            }
         case 3:
-            HStack(spacing: 34) {
-                badge("pin.fill", "Anpinnen", tint: Color(hex: 0xC8302E))
-                badge("tray.and.arrow.down", "Einsammeln")
-                badge("arrow.up.right", "Wieder auslegen")
+            VStack(spacing: 2) {
+                ToolTray(note: demo)
+                NoteCard(note: demo, mode: .thumb).frame(width: 232, height: 186)
+            }
+        case 4:
+            HStack(spacing: 26) {
+                badge("arrow.up.and.down.and.arrow.left.and.right", L("Verschieben"))
+                badge("pin.fill", L("Anpinnen"), tint: Color(hex: 0xC8302E))
+                badge("tray.and.arrow.down", L("Einsammeln"))
+                badge("arrow.up.right", L("Wieder auslegen"))
             }
         default:
             VStack(spacing: 14) {
@@ -422,7 +496,7 @@ struct Onboarding: View {
                 .padding(.horizontal, 18).frame(height: 38)
                 .background(Capsule().fill(Color.white).shadow(color: .black.opacity(0.15), radius: 4, y: 1))
                 Image(systemName: "arrow.up").font(.system(size: 18, weight: .bold)).foregroundColor(Desk.soft).offset(x: 14)
-                Text("Menüleiste, oben rechts").font(.system(size: 12, weight: .medium)).foregroundColor(Desk.soft)
+                Text(L("Menüleiste, oben rechts")).font(.system(size: 12, weight: .medium)).foregroundColor(Desk.soft)
             }
         }
     }
@@ -435,10 +509,10 @@ func prompt(_ title: String, value: String) -> String? {
     a.messageText = title
     let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
     field.stringValue = value
-    field.placeholderString = "Name"
+    field.placeholderString = L("Name")
     a.accessoryView = field
     a.addButton(withTitle: "OK")
-    a.addButton(withTitle: "Abbrechen")
+    a.addButton(withTitle: L("Abbrechen"))
     a.window.initialFirstResponder = field
     guard a.runModal() == .alertFirstButtonReturn else { return nil }
     let name = field.stringValue.trimmingCharacters(in: .whitespaces)

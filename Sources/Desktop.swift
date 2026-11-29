@@ -117,10 +117,10 @@ final class Desktop {
     func delete(_ note: Note) {
         if !note.isEmpty {
             let a = NSAlert()
-            a.messageText = "Zettel wegwerfen?"
-            a.informativeText = "Der Zettel wird endgültig gelöscht."
-            a.addButton(withTitle: "Löschen")
-            a.addButton(withTitle: "Abbrechen")
+            a.messageText = L("Zettel wegwerfen?")
+            a.informativeText = L("Der Zettel wird endgültig gelöscht.")
+            a.addButton(withTitle: L("Löschen"))
+            a.addButton(withTitle: L("Abbrechen"))
             NSApp.activate(ignoringOtherApps: true)
             guard a.runModal() == .alertFirstButtonReturn else { return }
         }
@@ -142,7 +142,7 @@ final class Desktop {
         n.rotation = Note.randomRotation()
         let loc = NSEvent.mouseLocation
         let s = Note.defaultSize
-        n.frame = NSRect(x: (loc.x - s.width / 2).rounded(), y: (loc.y - s.height + NoteCard.inset + NoteCard.strip / 2).rounded(),
+        n.frame = NSRect(x: (loc.x - s.width / 2).rounded(), y: (loc.y - s.height + NoteCard.grab).rounded(),
                          width: s.width, height: s.height)
         n.onDesktop = true
         store.add(n)
@@ -178,7 +178,7 @@ final class Desktop {
     func tidyUp() {
         guard let screen = NSScreen.main?.visibleFrame else { return }
         let notes = store.notes.filter(\.onDesktop).sorted { $0.created < $1.created }
-        var x = screen.maxX - 20, y = screen.maxY - 10, rowH: CGFloat = 0
+        var x = screen.maxX - 20, y = screen.maxY - 10 + NoteCard.tray, rowH: CGFloat = 0
         for n in notes {
             let s = n.frame.size
             if x - s.width < screen.minX + 20 { x = screen.maxX - 20; y -= rowH; rowH = 0 }

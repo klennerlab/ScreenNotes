@@ -262,7 +262,7 @@ struct TearOffArea: NSViewRepresentable {
                 guard let w = torn else { return }
                 // Am Klebestreifen festhalten
                 w.setFrameOrigin(NSPoint(x: (loc.x - w.frame.width / 2).rounded(),
-                                         y: (loc.y - w.frame.height + NoteCard.inset + NoteCard.strip / 2).rounded()))
+                                         y: (loc.y - w.frame.height + NoteCard.grab).rounded()))
             }
             NSCursor.pop()
             if let w = torn { drop?(w) }
@@ -281,7 +281,8 @@ enum NoteMode { case desktop, pad, thumb }
 struct NoteCard: View {
     static let inset: CGFloat = 16 // Rand im Fenster für Schatten und Drehung
     static let strip: CGFloat = 24 // Klebestreifen oben
-    static let tray: CGFloat = 38 // Platz unter dem Papier für die Werkzeugleiste
+    static let tray: CGFloat = 38 // Platz über dem Papier für die Werkzeugleiste
+    static let grab = tray + inset + strip / 2 // Abstand Fensteroberkante → Mitte Klebestreifen
 
     @ObservedObject var note: Note
     let mode: NoteMode
@@ -301,7 +302,7 @@ struct NoteCard: View {
 
     var body: some View {
         GeometryReader { geo in
-            let reserve: CGFloat = mode == .pad ? 0 : Self.tray
+            let reserve: CGFloat = mode == .desktop ? Self.tray : 0
             let paper = CGSize(width: max(10, geo.size.width - 2 * Self.inset),
                                height: max(10, geo.size.height - 2 * Self.inset - reserve))
             ZStack(alignment: .top) {
@@ -319,12 +320,10 @@ struct NoteCard: View {
                 .frame(width: paper.width, height: paper.height)
                 .rotationEffect(.degrees(rotation))
                 .animation(.spring(response: 0.32, dampingFraction: 0.72), value: rotation)
-                .padding(.top, Self.inset)
+                .padding(.top, Self.inset + reserve)
 
                 if mode == .desktop, note.isActive {
-                    ToolTray(note: note)
-                        .frame(maxHeight: .infinity, alignment: .bottom)
-                        .padding(.bottom, 4)
+                    ToolTray(note: note).padding(.top, 8)
                 }
             }
             .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
@@ -357,7 +356,7 @@ struct NoteCard: View {
                 TearOffArea(onTear: { onTear?() }, onDrop: { onDrop?($0) })
                 HStack(spacing: 5) {
                     Image(systemName: "hand.draw")
-                    Text("hier anfassen & abreißen")
+                    Text(L("hier anfassen & abreißen"))
                 }
                 .font(.system(size: 10.5, weight: .medium))
                 .foregroundColor(.black.opacity(0.4))
@@ -369,23 +368,24 @@ struct NoteCard: View {
         case .desktop:
             HStack(spacing: 0) {
                 WindowDragArea()
-                    .overlay(
-                        Image(systemName: "line.3.horizontal")
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundColor(.black.opacity(hovering || note.isActive ? 0.28 : 0))
+                    .overlay(alignment: .trailing) { // Hinweis: hier lässt sich der Zettel verschieben
+                        Image(systemName: "arrow.up.and.down.and.arrow.left.and.right")
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundColor(.black.opacity(hovering || note.isActive ? 0.42 : 0))
+                            .padding(.trailing, 10)
                             .allowsHitTesting(false)
-                    )
+                    }
                 HStack(spacing: 9) {
                     if hovering || note.isActive || note.pinned {
                         Button { note.pinned.toggle() } label: {
                             Image(systemName: note.pinned ? "pin.fill" : "pin")
                                 .foregroundColor(note.pinned ? Color(hex: 0xC8302E) : .black.opacity(0.5))
-                        }.help(note.pinned ? "Angepinnt: bleibt über allen Fenstern. Klick löst den Pin." : "Anpinnen: bleibt über allen Fenstern")
+                        }.help(note.pinned ? L("Angepinnt: bleibt über allen Fenstern. Klick löst den Pin.") : L("Anpinnen: bleibt über allen Fenstern"))
                     }
                     if hovering || note.isActive {
                         Button { Desktop.shared.collect([note]) } label: {
                             Image(systemName: "tray.and.arrow.down")
-                        }.help("Einsammeln: zurück in den Ordner")
+                        }.help(L("Einsammeln: zurück in den Ordner"))
                     }
                 }
                 .font(.system(size: 11.5, weight: .semibold))
@@ -407,20 +407,20 @@ struct ToolTray: View {
     var body: some View {
         HStack(spacing: 7) {
             HStack(spacing: 2) {
-                seg(.text, "textformat", note.textColor, "Tippen – die Punkte daneben ändern die Schriftfarbe")
-                seg(.pen, "pencil", note.ink, "Malen & mit der Hand schreiben – die Punkte daneben ändern die Stiftfarbe")
+                seg(.text, "textformat", note.textColor, L("Tippen – die Punkte daneben ändern die Schriftfarbe"))
+                seg(.pen, "pencil", note.ink, L("Malen & mit der Hand schreiben – die Punkte daneben ändern die Stiftfarbe"))
             }
             .padding(2)
             .background(Capsule().fill(Color.black.opacity(0.08)))
 
             if paper {
                 ForEach(Palette.paper.indices, id: \.self) { i in
-                    dot(Palette.paperColor(i), selected: note.color == i, name: Palette.paper[i].name) { note.color = i }
+                    dot(Palette.paperColor(i), selected: note.color == i, name: L(Palette.paper[i].name)) { note.color = i }
                 }
             } else {
                 ForEach(Palette.ink.indices, id: \.self) { i in
                     dot(Palette.inkColor(i), selected: (note.tool == .text ? note.textColor : note.ink) == i,
-                        name: (note.tool == .text ? "Schrift: " : "Stift: ") + Palette.ink[i].name) {
+                        name: (note.tool == .text ? L("Schrift: ") : L("Stift: ")) + L(Palette.ink[i].name)) {
                         if note.tool == .text { note.textColor = i } else { note.ink = i }
                     }
                 }
@@ -429,7 +429,7 @@ struct ToolTray: View {
                         Image(systemName: "arrow.uturn.backward").font(.system(size: 11, weight: .semibold))
                             .foregroundColor(.black.opacity(note.strokes.isEmpty ? 0.2 : 0.6))
                     }
-                    .buttonStyle(.plain).help("Letzten Strich zurücknehmen")
+                    .buttonStyle(.plain).help(L("Letzten Strich zurücknehmen"))
                 }
             }
             if paperSwitch {
@@ -439,7 +439,7 @@ struct ToolTray: View {
                         .overlay(RoundedRectangle(cornerRadius: 3).stroke(Color.black.opacity(paper ? 0.7 : 0.3), lineWidth: paper ? 1.6 : 0.8))
                         .frame(width: 14, height: 14)
                 }
-                .buttonStyle(.plain).help("Papierfarbe")
+                .buttonStyle(.plain).help(L("Papierfarbe"))
             }
         }
         .padding(.horizontal, 6)
@@ -491,7 +491,7 @@ struct ColorRow: View {
                         .frame(width: size, height: size)
                 }
                 .buttonStyle(.plain)
-                .help(Palette.paper[i].name)
+                .help(L(Palette.paper[i].name))
             }
         }
     }
@@ -504,20 +504,20 @@ struct NoteMenu: View {
 
     var body: some View {
         if note.onDesktop {
-            Button("Einsammeln") { Desktop.shared.collect([note]) }
-            Button(note.pinned ? "Pin lösen" : "Anpinnen (über allen Fenstern)") { note.pinned.toggle() }
+            Button(L("Einsammeln")) { Desktop.shared.collect([note]) }
+            Button(note.pinned ? L("Pin lösen") : L("Anpinnen (über allen Fenstern)")) { note.pinned.toggle() }
         } else {
-            Button("Auf den Desktop legen") { Desktop.shared.place([note], focus: true) }
+            Button(L("Auf den Desktop legen")) { Desktop.shared.place([note], focus: true) }
         }
-        Menu("In Ordner") {
-            Button("Lose Zettel (kein Ordner)") { note.folderID = nil }
+        Menu(L("In Ordner")) {
+            Button(L("Lose Zettel (kein Ordner)")) { note.folderID = nil }
             ForEach(store.folders) { f in Button(f.name) { note.folderID = f.id } }
         }
-        Menu("Papierfarbe") {
-            ForEach(Palette.paper.indices, id: \.self) { i in Button(Palette.paper[i].name) { note.color = i } }
+        Menu(L("Papierfarbe")) {
+            ForEach(Palette.paper.indices, id: \.self) { i in Button(L(Palette.paper[i].name)) { note.color = i } }
         }
-        Button("Neu zerknittern") { note.rotation = Note.randomRotation(); note.seed = UInt64.random(in: 1 ... .max) }
+        Button(L("Neu zerknittern")) { note.rotation = Note.randomRotation(); note.seed = UInt64.random(in: 1 ... .max) }
         Divider()
-        Button("Löschen …") { Desktop.shared.delete(note) }
+        Button(L("Löschen …")) { Desktop.shared.delete(note) }
     }
 }

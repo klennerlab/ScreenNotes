@@ -11,7 +11,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         buildMainMenu()
         buildStatusItem()
         Desktop.shared.start()
-        if store.isFirstLaunch { placeWelcomeNote() }
         showPad()
     }
 
@@ -44,6 +43,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc func spreadAll() { Desktop.shared.place(store.notes.filter { !$0.onDesktop }) }
     @objc func tidyUp() { Desktop.shared.tidyUp() }
     @objc func showIntro() { UIState.shared.onboarding = true; showPad() }
+    @objc func pickLang(_ s: NSMenuItem) {
+        if let raw = s.representedObject as? String, let l = Lang(rawValue: raw) { UIState.shared.setLang(l) }
+    }
     @objc func showData() { NSWorkspace.shared.activateFileViewerSelecting([store.fileURL]) }
 
     @objc func toggleLogin() {
@@ -52,58 +54,58 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if s.status == .enabled { try s.unregister() } else { try s.register() }
         } catch {
             let a = NSAlert()
-            a.messageText = "Autostart nicht möglich"
-            a.informativeText = "Leg ScreenNotes in den Ordner „Programme“ und versuch es nochmal.\n\(error.localizedDescription)"
+            a.messageText = L("Autostart nicht möglich")
+            a.informativeText = L("Leg ScreenNotes in den Ordner „Programme“ und versuch es nochmal.") + "\n\(error.localizedDescription)"
             a.runModal()
         }
     }
 
-    private func placeWelcomeNote() {
+    func placeWelcomeNote() {
         let n = Note(color: 0, frame: Desktop.shared.scatterFrame())
-        n.text = "Hallo! 👋\n\nKlick mich an – darunter erscheinen Stift & Farben.\n\nOben am Streifen kannst du mich verschieben."
+        n.text = L("Hallo! 👋\n\nKlick mich an – darüber erscheinen Stift & Farben.\n\nOben am Streifen kannst du mich verschieben.")
         store.add(n)
         Desktop.shared.place([n])
     }
 
     // MARK: Menüs
 
-    private func buildMainMenu() {
+    func buildMainMenu() {
         let main = NSMenu()
 
         let appItem = NSMenuItem()
         let app = NSMenu()
-        app.addItem(withTitle: "Über ScreenNotes", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        app.addItem(withTitle: L("Über ScreenNotes"), action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
         app.addItem(.separator())
-        app.addItem(withTitle: "ScreenNotes ausblenden", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        app.addItem(withTitle: L("ScreenNotes ausblenden"), action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         app.addItem(.separator())
-        app.addItem(withTitle: "ScreenNotes beenden", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        app.addItem(withTitle: L("ScreenNotes beenden"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appItem.submenu = app
         main.addItem(appItem)
 
         let fileItem = NSMenuItem()
-        let file = NSMenu(title: "Ablage")
-        file.addItem(withTitle: "Neuer Zettel auf dem Desktop", action: #selector(newNote), keyEquivalent: "n")
-        file.addItem(withTitle: "Notizblock öffnen", action: #selector(showPad), keyEquivalent: "0")
-        file.addItem(withTitle: "Einführung zeigen", action: #selector(showIntro), keyEquivalent: "")
+        let file = NSMenu(title: L("Ablage"))
+        file.addItem(withTitle: L("Neuer Zettel auf dem Desktop"), action: #selector(newNote), keyEquivalent: "n")
+        file.addItem(withTitle: L("Notizblock öffnen"), action: #selector(showPad), keyEquivalent: "0")
+        file.addItem(withTitle: L("Einführung zeigen"), action: #selector(showIntro), keyEquivalent: "")
         file.addItem(.separator())
-        file.addItem(withTitle: "Fenster schließen", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        file.addItem(withTitle: L("Fenster schließen"), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         fileItem.submenu = file
         main.addItem(fileItem)
 
         let editItem = NSMenuItem()
-        let edit = NSMenu(title: "Bearbeiten")
-        edit.addItem(withTitle: "Widerrufen", action: Selector(("undo:")), keyEquivalent: "z")
-        edit.addItem(withTitle: "Wiederholen", action: Selector(("redo:")), keyEquivalent: "Z")
+        let edit = NSMenu(title: L("Bearbeiten"))
+        edit.addItem(withTitle: L("Widerrufen"), action: Selector(("undo:")), keyEquivalent: "z")
+        edit.addItem(withTitle: L("Wiederholen"), action: Selector(("redo:")), keyEquivalent: "Z")
         edit.addItem(.separator())
-        edit.addItem(withTitle: "Ausschneiden", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
-        edit.addItem(withTitle: "Kopieren", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
-        edit.addItem(withTitle: "Einsetzen", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
-        edit.addItem(withTitle: "Alles auswählen", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        edit.addItem(withTitle: L("Ausschneiden"), action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(withTitle: L("Kopieren"), action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: L("Einsetzen"), action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: L("Alles auswählen"), action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         editItem.submenu = edit
         main.addItem(editItem)
 
         let notesItem = NSMenuItem()
-        let notes = NSMenu(title: "Zettel")
+        let notes = NSMenu(title: L("Zettel"))
         addDesktopActions(to: notes)
         notesItem.submenu = notes
         main.addItem(notesItem)
@@ -112,9 +114,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func addDesktopActions(to m: NSMenu) {
-        m.addItem(withTitle: "Alle auf dem Desktop verteilen", action: #selector(spreadAll), keyEquivalent: "")
-        m.addItem(withTitle: "Alle einsammeln", action: #selector(collectAll), keyEquivalent: "")
-        m.addItem(withTitle: "Desktop aufräumen", action: #selector(tidyUp), keyEquivalent: "")
+        m.addItem(withTitle: L("Alle auf dem Desktop verteilen"), action: #selector(spreadAll), keyEquivalent: "")
+        m.addItem(withTitle: L("Alle einsammeln"), action: #selector(collectAll), keyEquivalent: "")
+        m.addItem(withTitle: L("Desktop aufräumen"), action: #selector(tidyUp), keyEquivalent: "")
     }
 
     private func buildStatusItem() {
@@ -129,18 +131,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func menuNeedsUpdate(_ m: NSMenu) {
         guard m === statusItem?.menu else { return }
         m.removeAllItems()
-        m.addItem(withTitle: "Notizblock öffnen", action: #selector(showPad), keyEquivalent: "")
-        m.addItem(withTitle: "Neuer Zettel", action: #selector(newNote), keyEquivalent: "")
+        m.addItem(withTitle: L("Notizblock öffnen"), action: #selector(showPad), keyEquivalent: "")
+        m.addItem(withTitle: L("Neuer Zettel"), action: #selector(newNote), keyEquivalent: "")
         m.addItem(.separator())
         addDesktopActions(to: m)
         m.addItem(.separator())
-        let login = m.addItem(withTitle: "Beim Anmelden starten", action: #selector(toggleLogin), keyEquivalent: "")
+        let login = m.addItem(withTitle: L("Beim Anmelden starten"), action: #selector(toggleLogin), keyEquivalent: "")
         login.state = SMAppService.mainApp.status == .enabled ? .on : .off
-        m.addItem(withTitle: "Einführung zeigen", action: #selector(showIntro), keyEquivalent: "")
-        m.addItem(withTitle: "Datenordner zeigen", action: #selector(showData), keyEquivalent: "")
+        m.addItem(withTitle: L("Einführung zeigen"), action: #selector(showIntro), keyEquivalent: "")
+        let langItem = m.addItem(withTitle: "Sprache / Language", action: nil, keyEquivalent: "")
+        let langMenu = NSMenu()
+        for l in [Lang.de, .en] {
+            let i = langMenu.addItem(withTitle: l.label, action: #selector(pickLang(_:)), keyEquivalent: "")
+            i.representedObject = l.rawValue; i.target = self; i.state = Lang.current == l ? .on : .off
+        }
+        langItem.submenu = langMenu
+        m.addItem(withTitle: L("Datenordner zeigen"), action: #selector(showData), keyEquivalent: "")
         m.addItem(.separator())
-        m.addItem(withTitle: "Beenden", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
-        for i in m.items where i.action != #selector(NSApplication.terminate(_:)) { i.target = self }
+        m.addItem(withTitle: L("Beenden"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
+        for i in m.items where i.action != nil && i.action != #selector(NSApplication.terminate(_:)) { i.target = self }
     }
 }
 
