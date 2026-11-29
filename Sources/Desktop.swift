@@ -141,8 +141,9 @@ final class Desktop {
         n.folderID = folderID
         n.rotation = Note.randomRotation()
         let loc = NSEvent.mouseLocation
-        n.frame = NSRect(x: loc.x - n.frame.width / 2, y: loc.y - n.frame.height + NoteCard.inset + NoteCard.strip / 2,
-                         width: Note.defaultSize.width, height: Note.defaultSize.height)
+        let s = Note.defaultSize
+        n.frame = NSRect(x: (loc.x - s.width / 2).rounded(), y: (loc.y - s.height + NoteCard.inset + NoteCard.strip / 2).rounded(),
+                         width: s.width, height: s.height)
         n.onDesktop = true
         store.add(n)
         let w = NoteWindow(note: n)
@@ -184,7 +185,7 @@ final class Desktop {
             if y - s.height < screen.minY { y = screen.maxY - 10 - CGFloat.random(in: 10 ... 30) }
             let f = NSRect(x: x - s.width, y: y - s.height, width: s.width, height: s.height)
             x -= s.width - 8
-            rowH = max(rowH, s.height - 12)
+            rowH = max(rowH, s.height - 12 - NoteCard.tray)
             n.frame = f
             windows[n.id]?.setFrame(f, display: true, animate: true)
         }
@@ -197,7 +198,7 @@ final class Desktop {
         let s = Note.defaultSize
         let x = screen.maxX - s.width - CGFloat.random(in: 30 ... min(420, screen.width - s.width - 30))
         let y = screen.maxY - s.height - CGFloat.random(in: 20 ... min(320, screen.height - s.height - 20))
-        return NSRect(x: x, y: y, width: s.width, height: s.height)
+        return NSRect(x: x.rounded(), y: y.rounded(), width: s.width, height: s.height)
     }
 
     func onScreen(_ f: NSRect) -> NSRect {

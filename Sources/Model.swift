@@ -10,7 +10,7 @@ enum Palette {
         ("Blau", 0xA8D8FF), ("Mint", 0xA8EFD8), ("Grün", 0xC8EE92), ("Creme", 0xF5EEDD),
     ]
     static let ink: [(name: String, hex: UInt32)] = [
-        ("Graphit", 0x2B2B33), ("Blau", 0x1F4FC8), ("Rot", 0xC8302E),
+        ("Graphit", 0x2B2B33), ("Blau", 0x1F4FC8), ("Rot", 0xC8302E), ("Grün", 0x1E8A4C), ("Lila", 0x7A3FC0),
     ]
     static func paperColor(_ i: Int) -> Color { Color(hex: paper[safe(i, paper.count)].hex) }
     static func inkColor(_ i: Int) -> Color { Color(hex: ink[safe(i, ink.count)].hex) }
@@ -79,19 +79,24 @@ struct NoteData: Codable {
     var rotation: Double
     var seed: UInt64
     var created: Date
+    var textColor: Int?
 }
 
 final class Note: ObservableObject, Identifiable {
-    static let defaultSize = CGSize(width: 262, height: 262) // Papier 230 + Rand für Schatten/Drehung
+    /// Fenstergröße: Papier 230×230 + Rand für Schatten/Drehung + Platz für die Werkzeugleiste darunter
+    static let defaultSize = CGSize(width: 262, height: 262 + NoteCard.tray)
 
     let id: UUID
     let created: Date
-    @Published var folderID: UUID?
+    @Published var folderID: UUID? { didSet { structureChanged?() } }
     @Published var color: Int
+    @Published var textColor: Int
     @Published var text: String
     @Published var strokes: [Stroke]
-    @Published var onDesktop: Bool
-    @Published var pinned: Bool
+    @Published var onDesktop: Bool { didSet { structureChanged?() } }
+    @Published var pinned: Bool { didSet { structureChanged?() } }
+    /// Meldet Änderungen, die Listen/Fenster betreffen (nicht jeden Tastendruck).
+    var structureChanged: (() -> Void)?
     @Published var frame: CGRect
     @Published var rotation: Double
     @Published var seed: UInt64
@@ -104,7 +109,7 @@ final class Note: ObservableObject, Identifiable {
     init(data d: NoteData) {
         id = d.id; created = d.created; folderID = d.folderID; color = d.color; text = d.text
         strokes = d.strokes; onDesktop = d.onDesktop; pinned = d.pinned; frame = d.frame
-        rotation = d.rotation; seed = d.seed
+        rotation = d.rotation; seed = d.seed; textColor = d.textColor ?? 0
     }
 
     convenience init(color: Int, folderID: UUID? = nil, frame: CGRect? = nil) {
@@ -116,7 +121,7 @@ final class Note: ObservableObject, Identifiable {
 
     var data: NoteData {
         NoteData(id: id, folderID: folderID, color: color, text: text, strokes: strokes, onDesktop: onDesktop,
-                 pinned: pinned, frame: frame, rotation: rotation, seed: seed, created: created)
+                 pinned: pinned, frame: frame, rotation: rotation, seed: seed, created: created, textColor: textColor)
     }
 
     var isEmpty: Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && strokes.isEmpty }
@@ -149,7 +154,9 @@ final class Store: ObservableObject {
     private let url: URL
 
     private init() {
-        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        // SCREENNOTES_DIR: anderer Datenordner, z. B. zum Testen
+        let dir = ProcessInfo.processInfo.environment["SCREENNOTES_DIR"].map { URL(fileURLWithPath: $0, isDirectory: true) }
+            ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("ScreenNotes", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         url = dir.appendingPathComponent("notes.json")
@@ -157,8 +164,16 @@ final class Store: ObservableObject {
 
         if let raw = try? Data(contentsOf: url), let lib = try? JSONDecoder().decode(Library.self, from: raw) {
             folders = lib.folders
-            if let d = lib.draft { draft = Note(data: d) }
-            lib.notes.forEach { attach(Note(data: $0)) }
+            // v1 → v2: Fenster haben unten Platz für die Werkzeugleiste bekommen
+            let grow: (NoteData) -> NoteData = { d in
+                guard lib.version < 2 else { return d }
+                var d = d
+                d.frame.size.height += NoteCard.tray
+                d.frame.origin.y -= NoteCard.tray
+                return d
+            }
+            if let d = lib.draft { draft = Note(data: grow(d)) }
+            lib.notes.forEach { attach(Note(data: grow($0))) }
         } else {
             isFirstLaunch = true
             folders = [Folder(name: "Ideen"), Folder(name: "To-dos")]
@@ -169,10 +184,8 @@ final class Store: ObservableObject {
     var fileURL: URL { url }
 
     private func watch(_ note: Note) {
-        subs[note.id] = note.objectWillChange.sink { [weak self] _ in
-            self?.objectWillChange.send()
-            self?.scheduleSave()
-        }
+        subs[note.id] = note.objectWillChange.sink { [weak self] _ in self?.scheduleSave() }
+        note.structureChanged = { [weak self] in self?.objectWillChange.send() }
     }
 
     private func attach(_ note: Note) {
@@ -195,7 +208,9 @@ final class Store: ObservableObject {
     func takeDraft() -> Note {
         let torn = draft
         subs[torn.id] = nil
+        torn.structureChanged = nil
         draft = Note(color: torn.color)
+        draft.textColor = torn.textColor; draft.tool = torn.tool; draft.ink = torn.ink
         watch(draft)
         objectWillChange.send()
         return torn
@@ -221,7 +236,7 @@ final class Store: ObservableObject {
     }
 
     func folderName(_ id: UUID?) -> String {
-        guard let id, let f = folders.first(where: { $0.id == id }) else { return "Eingang" }
+        guard let id, let f = folders.first(where: { $0.id == id }) else { return "Lose Zettel" }
         return f.name
     }
 
@@ -234,7 +249,7 @@ final class Store: ObservableObject {
 
     func save() {
         pendingSave?.cancel()
-        let lib = Library(folders: folders, notes: notes.map(\.data), draft: draft.data)
+        let lib = Library(version: 2, folders: folders, notes: notes.map(\.data), draft: draft.data)
         guard let raw = try? JSONEncoder().encode(lib) else { return }
         try? raw.write(to: url, options: .atomic)
     }

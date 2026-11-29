@@ -169,6 +169,7 @@ struct InkLayer: View {
 
 struct NoteTextView: NSViewRepresentable {
     @Binding var text: String
+    var color: NSColor
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -184,8 +185,8 @@ struct NoteTextView: NSViewRepresentable {
         tv.importsGraphics = false
         tv.allowsUndo = true
         tv.font = NoteFont.ns
-        tv.textColor = Palette.inkNSColor(0)
-        tv.insertionPointColor = Palette.inkNSColor(0)
+        tv.textColor = color
+        tv.insertionPointColor = color
         tv.textContainerInset = .zero
         tv.textContainer?.lineFragmentPadding = 0
         tv.identifier = NSUserInterfaceItemIdentifier("noteText")
@@ -197,6 +198,7 @@ struct NoteTextView: NSViewRepresentable {
         context.coordinator.parent = self
         let tv = scroll.documentView as! NSTextView
         if tv.string != text { tv.string = text }
+        if tv.textColor != color { tv.textColor = color; tv.insertionPointColor = color }
     }
 
     final class Coordinator: NSObject, NSTextViewDelegate {
@@ -227,8 +229,8 @@ struct ResizeArea: NSViewRepresentable {
         override func mouseDragged(with e: NSEvent) {
             guard let w = window else { return }
             let loc = NSEvent.mouseLocation
-            let width = max(170, min(700, startFrame.width + loc.x - start.x))
-            let height = max(150, min(700, startFrame.height - (loc.y - start.y)))
+            let width = max(262, min(700, startFrame.width + loc.x - start.x))
+            let height = max(200, min(740, startFrame.height - (loc.y - start.y)))
             w.setFrame(NSRect(x: startFrame.minX, y: startFrame.maxY - height, width: width, height: height), display: true)
         }
         override func resetCursorRects() { addCursorRect(bounds, cursor: .crosshair) }
@@ -244,20 +246,26 @@ struct TearOffArea: NSViewRepresentable {
     final class V: NSView {
         var onTear: (() -> NSWindow?)?
         var onDrop: ((NSWindow) -> Void)?
-        private var start = NSPoint.zero
-        private var torn: NSWindow?
-        override func mouseDown(with e: NSEvent) { start = NSEvent.mouseLocation; torn = nil; NSCursor.closedHand.push() }
-        override func mouseDragged(with e: NSEvent) {
-            let loc = NSEvent.mouseLocation
-            if torn == nil, hypot(loc.x - start.x, loc.y - start.y) > 6 { torn = onTear?() }
-            guard let w = torn else { return }
-            // Am Klebestreifen festhalten
-            w.setFrameOrigin(NSPoint(x: loc.x - w.frame.width / 2, y: loc.y - w.frame.height + NoteCard.inset + NoteCard.strip / 2))
-        }
-        override func mouseUp(with e: NSEvent) {
+
+        override func mouseDown(with e: NSEvent) {
+            guard let win = window else { return }
+            // Eigene Ereignisschleife: der Block darf sich während des Ziehens neu aufbauen
+            let start = NSEvent.mouseLocation
+            let tear = onTear, drop = onDrop
+            var torn: NSWindow?
+            NSCursor.closedHand.push()
+            win.trackEvents(matching: [.leftMouseDragged, .leftMouseUp], timeout: NSEvent.foreverDuration,
+                            mode: .eventTracking) { ev, stop in
+                guard let ev, ev.type != .leftMouseUp else { stop.pointee = true; return }
+                let loc = NSEvent.mouseLocation
+                if torn == nil, hypot(loc.x - start.x, loc.y - start.y) > 6 { torn = tear?() }
+                guard let w = torn else { return }
+                // Am Klebestreifen festhalten
+                w.setFrameOrigin(NSPoint(x: (loc.x - w.frame.width / 2).rounded(),
+                                         y: (loc.y - w.frame.height + NoteCard.inset + NoteCard.strip / 2).rounded()))
+            }
             NSCursor.pop()
-            if let w = torn { onDrop?(w) }
-            torn = nil
+            if let w = torn { drop?(w) }
         }
         override func resetCursorRects() { addCursorRect(bounds, cursor: .openHand) }
     }
@@ -273,6 +281,7 @@ enum NoteMode { case desktop, pad, thumb }
 struct NoteCard: View {
     static let inset: CGFloat = 16 // Rand im Fenster für Schatten und Drehung
     static let strip: CGFloat = 24 // Klebestreifen oben
+    static let tray: CGFloat = 38 // Platz unter dem Papier für die Werkzeugleiste
 
     @ObservedObject var note: Note
     let mode: NoteMode
@@ -280,7 +289,6 @@ struct NoteCard: View {
     var onDrop: ((NSWindow) -> Void)? = nil
 
     @State private var hovering = false
-    @State private var showColors = false
 
     private var rotation: Double {
         switch mode {
@@ -293,24 +301,33 @@ struct NoteCard: View {
 
     var body: some View {
         GeometryReader { geo in
+            let reserve: CGFloat = mode == .pad ? 0 : Self.tray
             let paper = CGSize(width: max(10, geo.size.width - 2 * Self.inset),
-                               height: max(10, geo.size.height - 2 * Self.inset))
-            ZStack(alignment: .topLeading) {
-                PaperView(color: note.color, seed: note.seed).equatable()
-                content
-                    .padding(EdgeInsets(top: Self.strip + 4, leading: 14, bottom: 14, trailing: 14))
-                strip
-                if mode == .desktop {
-                    ResizeArea()
-                        .frame(width: 16, height: 16)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                               height: max(10, geo.size.height - 2 * Self.inset - reserve))
+            ZStack(alignment: .top) {
+                ZStack(alignment: .topLeading) {
+                    PaperView(color: note.color, seed: note.seed).equatable()
+                    content
+                        .padding(EdgeInsets(top: Self.strip + 4, leading: 14, bottom: 14, trailing: 14))
+                    strip
+                    if mode == .desktop {
+                        ResizeArea()
+                            .frame(width: 16, height: 16)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                    }
+                }
+                .frame(width: paper.width, height: paper.height)
+                .rotationEffect(.degrees(rotation))
+                .animation(.spring(response: 0.32, dampingFraction: 0.72), value: rotation)
+                .padding(.top, Self.inset)
+
+                if mode == .desktop, note.isActive {
+                    ToolTray(note: note)
+                        .frame(maxHeight: .infinity, alignment: .bottom)
+                        .padding(.bottom, 4)
                 }
             }
-            .frame(width: paper.width, height: paper.height)
-            .scaleEffect(mode == .desktop && note.isActive ? 1.01 : 1)
-            .rotationEffect(.degrees(rotation))
-            .animation(.spring(response: 0.32, dampingFraction: 0.72), value: rotation)
-            .position(x: geo.size.width / 2, y: geo.size.height / 2)
+            .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
         }
         .onHover { hovering = $0 }
         .contextMenu { if mode == .desktop { NoteMenu(note: note) } }
@@ -319,12 +336,13 @@ struct NoteCard: View {
     @ViewBuilder private var content: some View {
         ZStack(alignment: .topLeading) {
             if editable {
-                NoteTextView(text: $note.text)
+                NoteTextView(text: $note.text, color: Palette.inkNSColor(note.textColor))
             } else {
                 Text(note.text)
                     .font(Font(NoteFont.ns))
-                    .foregroundColor(Palette.inkColor(0))
+                    .foregroundColor(Palette.inkColor(note.textColor))
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .clipped()
             }
             InkLayer(note: note, interactive: editable && note.tool == .pen)
         }
@@ -342,7 +360,7 @@ struct NoteCard: View {
                     Text("hier anfassen & abreißen")
                 }
                 .font(.system(size: 10.5, weight: .medium))
-                .foregroundColor(.black.opacity(0.32))
+                .foregroundColor(.black.opacity(0.4))
                 .allowsHitTesting(false)
                 VStack { Spacer(); Line().stroke(Color.black.opacity(0.18), style: StrokeStyle(lineWidth: 0.8, dash: [2, 3])).frame(height: 1) }
                     .allowsHitTesting(false)
@@ -351,43 +369,109 @@ struct NoteCard: View {
         case .desktop:
             HStack(spacing: 0) {
                 WindowDragArea()
-                if hovering || note.isActive { toolbar.padding(.trailing, 6) }
+                    .overlay(
+                        Image(systemName: "line.3.horizontal")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundColor(.black.opacity(hovering || note.isActive ? 0.28 : 0))
+                            .allowsHitTesting(false)
+                    )
+                HStack(spacing: 9) {
+                    if hovering || note.isActive || note.pinned {
+                        Button { note.pinned.toggle() } label: {
+                            Image(systemName: note.pinned ? "pin.fill" : "pin")
+                                .foregroundColor(note.pinned ? Color(hex: 0xC8302E) : .black.opacity(0.5))
+                        }.help(note.pinned ? "Angepinnt: bleibt über allen Fenstern. Klick löst den Pin." : "Anpinnen: bleibt über allen Fenstern")
+                    }
+                    if hovering || note.isActive {
+                        Button { Desktop.shared.collect([note]) } label: {
+                            Image(systemName: "tray.and.arrow.down")
+                        }.help("Einsammeln: zurück in den Ordner")
+                    }
+                }
+                .font(.system(size: 11.5, weight: .semibold))
+                .foregroundColor(.black.opacity(0.5))
+                .buttonStyle(.plain)
+                .padding(.trailing, 8)
             }
             .frame(height: Self.strip)
         }
     }
+}
 
-    private var toolbar: some View {
-        HStack(spacing: 8) {
-            if note.tool == .pen {
-                Button { note.ink = (note.ink + 1) % Palette.ink.count } label: {
-                    Circle().fill(Palette.inkColor(note.ink)).frame(width: 9, height: 9)
-                }.help("Stiftfarbe")
-                Button { if !note.strokes.isEmpty { note.strokes.removeLast() } } label: {
-                    Image(systemName: "arrow.uturn.backward")
-                }.help("Letzten Strich rückgängig")
+/// Werkzeugleiste: Tippen oder Malen, daneben die Farben des gewählten Werkzeugs.
+struct ToolTray: View {
+    @ObservedObject var note: Note
+    var paperSwitch = true
+    @State private var paper = false
+
+    var body: some View {
+        HStack(spacing: 7) {
+            HStack(spacing: 2) {
+                seg(.text, "textformat", note.textColor, "Tippen – die Punkte daneben ändern die Schriftfarbe")
+                seg(.pen, "pencil", note.ink, "Malen & mit der Hand schreiben – die Punkte daneben ändern die Stiftfarbe")
             }
-            Button { note.tool = note.tool == .text ? .pen : .text } label: {
-                Image(systemName: note.tool == .text ? "pencil.tip" : "character.cursor.ibeam")
-            }.help(note.tool == .text ? "Mit der Hand schreiben" : "Tippen")
-            Button { showColors.toggle() } label: {
-                Circle().fill(Palette.paperColor(note.color)).overlay(Circle().stroke(Color.black.opacity(0.35), lineWidth: 0.8))
-                    .frame(width: 10, height: 10)
+            .padding(2)
+            .background(Capsule().fill(Color.black.opacity(0.08)))
+
+            if paper {
+                ForEach(Palette.paper.indices, id: \.self) { i in
+                    dot(Palette.paperColor(i), selected: note.color == i, name: Palette.paper[i].name) { note.color = i }
+                }
+            } else {
+                ForEach(Palette.ink.indices, id: \.self) { i in
+                    dot(Palette.inkColor(i), selected: (note.tool == .text ? note.textColor : note.ink) == i,
+                        name: (note.tool == .text ? "Schrift: " : "Stift: ") + Palette.ink[i].name) {
+                        if note.tool == .text { note.textColor = i } else { note.ink = i }
+                    }
+                }
+                if note.tool == .pen {
+                    Button { if !note.strokes.isEmpty { note.strokes.removeLast() } } label: {
+                        Image(systemName: "arrow.uturn.backward").font(.system(size: 11, weight: .semibold))
+                            .foregroundColor(.black.opacity(note.strokes.isEmpty ? 0.2 : 0.6))
+                    }
+                    .buttonStyle(.plain).help("Letzten Strich zurücknehmen")
+                }
             }
-            .help("Farbe")
-            .popover(isPresented: $showColors, arrowEdge: .bottom) {
-                ColorRow(selection: $note.color).padding(10)
+            if paperSwitch {
+                Divider().frame(height: 14)
+                Button { paper.toggle() } label: {
+                    RoundedRectangle(cornerRadius: 3).fill(Palette.paperColor(note.color))
+                        .overlay(RoundedRectangle(cornerRadius: 3).stroke(Color.black.opacity(paper ? 0.7 : 0.3), lineWidth: paper ? 1.6 : 0.8))
+                        .frame(width: 14, height: 14)
+                }
+                .buttonStyle(.plain).help("Papierfarbe")
             }
-            Button { note.pinned.toggle() } label: {
-                Image(systemName: note.pinned ? "pin.fill" : "pin")
-            }.help(note.pinned ? "Nicht mehr vorne anpinnen" : "Vorne anpinnen (über allen Fenstern)")
-            Button { Desktop.shared.collect([note]) } label: {
-                Image(systemName: "tray.and.arrow.down")
-            }.help("Einsammeln (zurück in den Ordner)")
         }
-        .font(.system(size: 11, weight: .semibold))
-        .foregroundColor(.black.opacity(0.5))
-        .buttonStyle(.plain)
+        .padding(.horizontal, 6)
+        .frame(height: 30)
+        .fixedSize()
+        .background(Capsule().fill(Color.white.opacity(0.94)).shadow(color: .black.opacity(0.22), radius: 3, y: 1))
+        .environment(\.colorScheme, .light)
+    }
+
+    private func seg(_ tool: Tool, _ icon: String, _ colorIndex: Int, _ help: String) -> some View {
+        let on = note.tool == tool
+        return Button { note.tool = tool; paper = false } label: {
+            VStack(spacing: 1.5) {
+                Image(systemName: icon).font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(on ? .black.opacity(0.85) : .black.opacity(0.4))
+                Capsule().fill(Palette.inkColor(colorIndex)).frame(width: 13, height: 2.5).opacity(on ? 1 : 0.45)
+            }
+            .frame(width: 28, height: 22)
+            .background(Capsule().fill(on ? Color.white : .clear).shadow(color: .black.opacity(on ? 0.2 : 0), radius: 1, y: 0.5))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).help(help)
+    }
+
+    private func dot(_ c: Color, selected: Bool, name: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Circle().fill(c).frame(width: 13, height: 13)
+                .overlay(Circle().stroke(Color.black.opacity(0.18), lineWidth: 0.6))
+                .padding(2.5)
+                .overlay(Circle().stroke(Color.black.opacity(selected ? 0.75 : 0), lineWidth: 1.5))
+        }
+        .buttonStyle(.plain).help(name)
     }
 }
 
@@ -403,7 +487,7 @@ struct ColorRow: View {
             ForEach(Palette.paper.indices, id: \.self) { i in
                 Button { selection = i } label: {
                     Circle().fill(Palette.paperColor(i))
-                        .overlay(Circle().stroke(Color.black.opacity(selection == i ? 0.55 : 0.15), lineWidth: selection == i ? 2 : 0.8))
+                        .overlay(Circle().stroke(Color.black.opacity(selection == i ? 0.6 : 0.15), lineWidth: selection == i ? 2 : 0.8))
                         .frame(width: size, height: size)
                 }
                 .buttonStyle(.plain)
@@ -421,15 +505,15 @@ struct NoteMenu: View {
     var body: some View {
         if note.onDesktop {
             Button("Einsammeln") { Desktop.shared.collect([note]) }
-            Button(note.pinned ? "Nicht mehr vorne anpinnen" : "Vorne anpinnen") { note.pinned.toggle() }
+            Button(note.pinned ? "Pin lösen" : "Anpinnen (über allen Fenstern)") { note.pinned.toggle() }
         } else {
             Button("Auf den Desktop legen") { Desktop.shared.place([note], focus: true) }
         }
         Menu("In Ordner") {
-            Button("Eingang") { note.folderID = nil }
+            Button("Lose Zettel (kein Ordner)") { note.folderID = nil }
             ForEach(store.folders) { f in Button(f.name) { note.folderID = f.id } }
         }
-        Menu("Farbe") {
+        Menu("Papierfarbe") {
             ForEach(Palette.paper.indices, id: \.self) { i in Button(Palette.paper[i].name) { note.color = i } }
         }
         Button("Neu zerknittern") { note.rotation = Note.randomRotation(); note.seed = UInt64.random(in: 1 ... .max) }

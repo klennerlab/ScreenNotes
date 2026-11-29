@@ -21,16 +21,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc func showPad() {
         if padWindow == nil {
-            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 640),
+            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 920, height: 640),
                              styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                              backing: .buffered, defer: false)
             w.title = "ScreenNotes"
             w.titlebarAppearsTransparent = true
             w.titleVisibility = .hidden
             w.isReleasedWhenClosed = false
+            w.appearance = NSAppearance(named: .aqua)
+            w.backgroundColor = NSColor(hex: 0xECE7DF)
             w.contentView = NSHostingView(rootView: PadView())
             w.center()
-            w.setFrameAutosaveName("PadWindow")
+            w.setFrameAutosaveName("PadWindow2")
             padWindow = w
         }
         NSApp.activate(ignoringOtherApps: true)
@@ -41,6 +43,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc func collectAll() { Desktop.shared.collectAll() }
     @objc func spreadAll() { Desktop.shared.place(store.notes.filter { !$0.onDesktop }) }
     @objc func tidyUp() { Desktop.shared.tidyUp() }
+    @objc func showIntro() { UIState.shared.onboarding = true; showPad() }
     @objc func showData() { NSWorkspace.shared.activateFileViewerSelecting([store.fileURL]) }
 
     @objc func toggleLogin() {
@@ -57,7 +60,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func placeWelcomeNote() {
         let n = Note(color: 0, frame: Desktop.shared.scatterFrame())
-        n.text = "Hallo! 👋\n\nZieh mich oben am Klebestreifen herum.\n📌 = vorne anpinnen\n✎ = mit der Hand schreiben\nRechtsklick für mehr."
+        n.text = "Hallo! 👋\n\nKlick mich an – darunter erscheinen Stift & Farben.\n\nOben am Streifen kannst du mich verschieben."
         store.add(n)
         Desktop.shared.place([n])
     }
@@ -81,6 +84,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let file = NSMenu(title: "Ablage")
         file.addItem(withTitle: "Neuer Zettel auf dem Desktop", action: #selector(newNote), keyEquivalent: "n")
         file.addItem(withTitle: "Notizblock öffnen", action: #selector(showPad), keyEquivalent: "0")
+        file.addItem(withTitle: "Einführung zeigen", action: #selector(showIntro), keyEquivalent: "")
         file.addItem(.separator())
         file.addItem(withTitle: "Fenster schließen", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         fileItem.submenu = file
@@ -132,6 +136,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         m.addItem(.separator())
         let login = m.addItem(withTitle: "Beim Anmelden starten", action: #selector(toggleLogin), keyEquivalent: "")
         login.state = SMAppService.mainApp.status == .enabled ? .on : .off
+        m.addItem(withTitle: "Einführung zeigen", action: #selector(showIntro), keyEquivalent: "")
         m.addItem(withTitle: "Datenordner zeigen", action: #selector(showData), keyEquivalent: "")
         m.addItem(.separator())
         m.addItem(withTitle: "Beenden", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
