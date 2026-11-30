@@ -3,7 +3,8 @@
 #   ./build.sh          → build/ScreenNotes.app + build/ScreenNotes.zip
 #   ./build.sh install  → zusätzlich nach /Applications kopieren und starten
 #   ./build.sh release  → mit Developer ID signieren, bei Apple notarisieren (keine Warnung beim Öffnen)
-#                         einmalig vorher: xcrun notarytool store-credentials screennotes \
+#                         braucht eine Anmeldung bei Apple: entweder `asc auth login` (App Store Connect CLI)
+#                         oder einmalig: xcrun notarytool store-credentials screennotes \
 #                           --apple-id <apple-id> --team-id <TEAM> --password <app-spezifisches-passwort>
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -28,7 +29,13 @@ if [[ "${1:-}" == "release" ]]; then
   codesign --verify --strict "$APP"
   (cd build && ditto -c -k --keepParent ScreenNotes.app notarize.zip)
   echo "… notarisiere bei Apple (dauert meist 1–5 Minuten)"
-  xcrun notarytool submit build/notarize.zip --keychain-profile "${NOTARY_PROFILE:-screennotes}" --wait
+  # Zwei Wege: App-Store-Connect-CLI (asc, mit API-Schlüssel) oder notarytool mit gespeichertem Profil
+  if command -v asc >/dev/null && ! xcrun notarytool history --keychain-profile "${NOTARY_PROFILE:-screennotes}" >/dev/null 2>&1; then
+    asc notarization submit --file build/notarize.zip --wait --output json | tee build/notarization.json
+    grep -q '"status": *"Accepted"' build/notarization.json || { echo "✗ Notarisierung nicht akzeptiert"; exit 1; }
+  else
+    xcrun notarytool submit build/notarize.zip --keychain-profile "${NOTARY_PROFILE:-screennotes}" --wait
+  fi
   xcrun stapler staple "$APP"
   rm build/notarize.zip
   spctl --assess --type execute -vv "$APP"
