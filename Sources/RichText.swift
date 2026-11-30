@@ -137,6 +137,14 @@ final class RichTextView: NSTextView {
         var t = typingAttributes
         t[.paragraphStyle] = ps
         typingAttributes = t
+        commit()
+    }
+
+    /// Stil-Änderungen direkt am Text sofort in den Zettel übernehmen –
+    /// sonst setzt die Oberfläche das Feld beim nächsten Aktualisieren auf den alten Stand zurück.
+    private func commit() {
+        guard let note, !attributedString().isEqual(to: note.rich) else { return }
+        note.rich = NSAttributedString(attributedString: attributedString())
     }
 
     private func replace(_ r: NSRange, with s: String, attributes: [NSAttributedString.Key: Any]) {
