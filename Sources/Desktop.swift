@@ -10,7 +10,7 @@ final class TrayPanel: NSPanel {
     }
 
     init(note: Note) {
-        super.init(contentRect: NSRect(x: 0, y: 0, width: 400, height: 40), styleMask: [.borderless, .nonactivatingPanel],
+        super.init(contentRect: NSRect(x: 0, y: 0, width: 420, height: ToolTray.height + 2), styleMask: [.borderless, .nonactivatingPanel],
                    backing: .buffered, defer: false)
         isOpaque = false
         backgroundColor = .clear

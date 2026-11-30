@@ -58,6 +58,19 @@ struct Stroke: Codable, Equatable {
     var points: [CGPoint]
     var ink: Int
     var width: CGFloat
+    var stamp: String? = nil // Stempel (z. B. ✅) statt Strich – sitzt bei points[0]
+}
+
+/// Was der Stift gerade macht.
+enum Brush: Equatable { case pen, eraser, stamp(String) }
+
+enum Stamps {
+    static let all = ["✅", "❗️", "😊", "⭐️", "❤️"]
+    static let size: CGFloat = 26
+}
+
+enum PenWidth {
+    static let all: [CGFloat] = [1.4, 2.3, 4.2]
 }
 
 struct Folder: Codable, Identifiable, Hashable {
@@ -84,6 +97,7 @@ struct NoteData: Codable {
     var ink: Int?
     var title: String?
     var rtf: Data? // formatierter Text; `text` bleibt als reine Textfassung erhalten
+    var penWidth: Double?
 }
 
 final class Note: ObservableObject, Identifiable {
@@ -112,7 +126,21 @@ final class Note: ObservableObject, Identifiable {
 
     // Nur zur Laufzeit
     @Published var isActive = false
-    @Published var renaming = false // Name wird gerade auf dem Streifen bearbeitet
+    @Published var renaming = false
+    @Published var penWidth: CGFloat = 2.3
+    @Published var brush: Brush = .pen
+    @Published var fontSize: CGFloat = NoteFont.size // Schriftgröße an der Schreibmarke
+    private var history: [[Stroke]] = []
+
+    /// Vor jeder Änderung an Strichen/Stempeln merken – für „Rückgängig“ (auch beim Radieren).
+    func remember() {
+        history.append(strokes)
+        if history.count > 60 { history.removeFirst() }
+    }
+    var canUndo: Bool { !history.isEmpty || !strokes.isEmpty }
+    func undoInk() {
+        if let last = history.popLast() { strokes = last } else if !strokes.isEmpty { strokes.removeLast() }
+    } // Name wird gerade auf dem Streifen bearbeitet
     // Stil an der Schreibmarke (für die Anzeige in der Leiste)
     @Published var bold = false
     @Published var italic = false
@@ -127,7 +155,7 @@ final class Note: ObservableObject, Identifiable {
         rich = d.rtf.flatMap { NSAttributedString(rtf: $0, documentAttributes: nil) } ?? Note.plain(d.text, color: d.textColor ?? 0)
         strokes = d.strokes; onDesktop = d.onDesktop; pinned = d.pinned; frame = d.frame
         rotation = d.rotation; seed = d.seed; textColor = d.textColor ?? 0
-        tool = d.tool == 1 ? .pen : .text; ink = d.ink ?? 0; title = d.title ?? ""
+        tool = d.tool == 1 ? .pen : .text; ink = d.ink ?? 0; title = d.title ?? ""; penWidth = CGFloat(d.penWidth ?? 2.3)
     }
 
     convenience init(color: Int, folderID: UUID? = nil, frame: CGRect? = nil) {
@@ -140,7 +168,8 @@ final class Note: ObservableObject, Identifiable {
     var data: NoteData {
         NoteData(id: id, folderID: folderID, color: color, text: text, strokes: strokes, onDesktop: onDesktop,
                  pinned: pinned, frame: frame, rotation: rotation, seed: seed, created: created, textColor: textColor, tool: tool == .pen ? 1 : 0, ink: ink, title: title.isEmpty ? nil : title,
-                 rtf: rich.length == 0 ? nil : rich.rtf(from: NSRange(location: 0, length: rich.length), documentAttributes: [:]))
+                 rtf: rich.length == 0 ? nil : rich.rtf(from: NSRange(location: 0, length: rich.length), documentAttributes: [:]),
+                 penWidth: Double(penWidth))
     }
 
     var isEmpty: Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && strokes.isEmpty }

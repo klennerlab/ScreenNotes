@@ -436,7 +436,7 @@ struct ZoomView: View {
                     .offset(x: shown ? 0 : from.midX - geo.size.width / 2, y: shown ? 0 : from.midY - geo.size.height / 2)
 
                 ToolTray(note: note)
-                    .offset(y: -size.height / 2 + 2)
+                    .offset(y: -size.height / 2 - 14)
                     .opacity(shown ? 1 : 0)
 
                 HStack(spacing: 8) {

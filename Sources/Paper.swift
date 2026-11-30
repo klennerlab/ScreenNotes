@@ -134,6 +134,7 @@ struct InkLayer: View {
     var interactive: Bool
     var scale: CGFloat = 1 // Vergrößerung: Striche bleiben in Zettel-Koordinaten
     @State private var current: [CGPoint] = []
+    @State private var erasing = false
 
     var body: some View {
         Canvas { ctx, _ in
@@ -141,12 +142,16 @@ struct InkLayer: View {
             ctx.scaleBy(x: scale, y: scale)
             let style = { (w: CGFloat) in StrokeStyle(lineWidth: w, lineCap: .round, lineJoin: .round) }
             for s in note.strokes {
+                if let stamp = s.stamp, let p = s.points.first {
+                    ctx.draw(Text(stamp).font(.system(size: Stamps.size)), at: p)
+                    continue
+                }
                 let path = inkPath(s.points, width: s.width)
                 if s.points.count == 1 { ctx.fill(path, with: .color(Palette.inkColor(s.ink))) }
                 else { ctx.stroke(path, with: .color(Palette.inkColor(s.ink)), style: style(s.width)) }
             }
-            if !current.isEmpty {
-                ctx.stroke(inkPath(current, width: 2.3), with: .color(Palette.inkColor(note.ink)), style: style(2.3))
+            if !current.isEmpty, note.brush == .pen {
+                ctx.stroke(inkPath(current, width: note.penWidth), with: .color(Palette.inkColor(note.ink)), style: style(note.penWidth))
             }
         }
         .contentShape(Rectangle())
@@ -154,19 +159,70 @@ struct InkLayer: View {
             DragGesture(minimumDistance: 0, coordinateSpace: .local)
                 .onChanged { v in
                     let pt = CGPoint(x: v.location.x / scale, y: v.location.y / scale)
-                    if let last = current.last, hypot(last.x - pt.x, last.y - pt.y) < 1.2 / scale { return }
-                    current.append(pt)
+                    switch note.brush {
+                    case .pen:
+                        if let last = current.last, hypot(last.x - pt.x, last.y - pt.y) < 1.2 / scale { return }
+                        current.append(pt)
+                    case .eraser:
+                        erase(at: pt)
+                    case .stamp:
+                        break
+                    }
                 }
-                .onEnded { _ in
-                    if !current.isEmpty {
+                .onEnded { v in
+                    let pt = CGPoint(x: v.location.x / scale, y: v.location.y / scale)
+                    switch note.brush {
+                    case .pen where !current.isEmpty:
+                        note.remember()
                         note.strokes.append(Stroke(points: current.map { CGPoint(x: ($0.x * 10).rounded() / 10, y: ($0.y * 10).rounded() / 10) },
-                                                   ink: note.ink, width: 2.3))
+                                                   ink: note.ink, width: note.penWidth))
+                    case let .stamp(s):
+                        note.remember()
+                        note.strokes.append(Stroke(points: [pt], ink: 0, width: 0, stamp: s))
+                    default: break
                     }
                     current = []
+                    erasing = false
                 },
             including: interactive ? .all : .none
         )
         .allowsHitTesting(interactive)
+    }
+
+    /// Radiert alles weg, was der Radierer berührt.
+    private func erase(at p: CGPoint) {
+        let r: CGFloat = 9
+        let hit: (Stroke) -> Bool = { s in
+            if s.stamp != nil, let c = s.points.first { return hypot(c.x - p.x, c.y - p.y) < Stamps.size * 0.6 }
+            return s.points.contains { hypot($0.x - p.x, $0.y - p.y) < r + s.width / 2 }
+        }
+        guard note.strokes.contains(where: hit) else { return }
+        if !erasing { note.remember(); erasing = true }
+        note.strokes.removeAll(where: hit)
+    }
+}
+
+/// Mehr Text als Platz: kleiner Pfeil unten rechts.
+struct OverflowHint: View {
+    @ObservedObject var note: Note
+    var k: CGFloat = 1
+
+    var body: some View {
+        GeometryReader { g in
+            let needed = note.rich.boundingRect(with: CGSize(width: max(1, g.size.width / k), height: .greatestFiniteMagnitude),
+                                                options: [.usesLineFragmentOrigin, .usesFontLeading]).height * k
+            if needed > g.size.height + 2 {
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 9 * k, weight: .bold))
+                    .foregroundColor(.black.opacity(0.55))
+                    .frame(width: 18 * k, height: 18 * k)
+                    .background(Circle().fill(Color.white.opacity(0.55)))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                    .offset(x: 4 * k, y: 6 * k)
+                    .help(L("Da steht noch mehr – scrollen oder Zettel größer ziehen"))
+                    .allowsHitTesting(false)
+            }
+        }
     }
 }
 
@@ -315,6 +371,7 @@ struct NoteCard: View {
                 RichTextImage(text: note.rich, k: k)
             }
             InkLayer(note: note, interactive: editable && note.tool == .pen, scale: k)
+            OverflowHint(note: note, k: k)
         }
     }
 
@@ -454,13 +511,12 @@ struct ToolTray: View {
     var paperSwitch = true
     @State private var paper = false
 
+    static let height: CGFloat = 66
+
     var body: some View {
-        HStack(spacing: 5) {
-            if paper {
-                ForEach(Palette.paper.indices, id: \.self) { i in
-                    dot(Palette.paperColor(i), selected: note.color == i, name: L(Palette.paper[i].name)) { note.color = i }
-                }
-            } else {
+        VStack(spacing: 0) {
+            // Zeile 1: Werkzeug · Farben · Papier · Löschen
+            HStack(spacing: 5) {
                 HStack(spacing: 2) {
                     seg(.text, "textformat", note.textColor, L("Tippen – die Punkte daneben ändern die Schriftfarbe"))
                     seg(.pen, "pencil", note.ink, L("Malen & mit der Hand schreiben – die Punkte daneben ändern die Stiftfarbe"))
@@ -468,54 +524,103 @@ struct ToolTray: View {
                 .padding(2)
                 .background(Capsule().fill(Color.black.opacity(0.08)))
 
-                if note.tool == .pen {
-                    Button { if !note.strokes.isEmpty { note.strokes.removeLast() } } label: {
-                        Image(systemName: "arrow.uturn.backward").font(.system(size: 11, weight: .semibold))
-                            .foregroundColor(.black.opacity(note.strokes.isEmpty ? 0.22 : 0.65))
-                            .frame(width: 18, height: 22).contentShape(Rectangle())
+                if paper {
+                    ForEach(Palette.paper.indices, id: \.self) { i in
+                        dot(Palette.paperColor(i), selected: note.color == i, name: L(Palette.paper[i].name)) { note.color = i }
                     }
-                    .buttonStyle(.plain).help(L("Letzten Strich zurücknehmen"))
-                }
-                if note.tool == .text {
-                    HStack(spacing: 1) {
-                        style("bold", note.bold, .bold, L("Fett") + " (⌘B)")
-                        style("italic", note.italic, .italic, L("Kursiv") + " (⌘I)")
-                        style("underline", note.underline, .underline, L("Unterstrichen") + " (⌘U)")
-                        style("strikethrough", note.strike, .strike, L("Durchgestrichen"))
+                } else {
+                    ForEach(Palette.ink.indices, id: \.self) { i in
+                        dot(Palette.inkColor(i), selected: (note.tool == .text ? note.textColor : note.ink) == i,
+                            name: L(note.tool == .text ? "Schrift: " : "Stift: ") + L(Palette.ink[i].name)) {
+                            if note.tool == .text { note.setTextColor(i) } else { note.ink = i; if case .stamp = note.brush {} else { note.brush = .pen } }
+                        }
                     }
                 }
-                ForEach(Palette.ink.indices, id: \.self) { i in
-                    dot(Palette.inkColor(i), selected: (note.tool == .text ? note.textColor : note.ink) == i,
-                        name: L(note.tool == .text ? "Schrift: " : "Stift: ") + L(Palette.ink[i].name)) {
-                        if note.tool == .text { note.setTextColor(i) } else { note.ink = i }
+                if paperSwitch {
+                    Divider().frame(height: 14)
+                    Button { paper.toggle() } label: {
+                        RoundedRectangle(cornerRadius: 3).fill(Palette.paperColor(note.color))
+                            .overlay(RoundedRectangle(cornerRadius: 3).stroke(Color.black.opacity(paper ? 0.7 : 0.3), lineWidth: paper ? 1.6 : 0.8))
+                            .frame(width: 14, height: 14)
                     }
+                    .buttonStyle(.plain).help(L("Papierfarbe"))
+                    Button { Desktop.shared.delete(note) } label: {
+                        Image(systemName: "trash").font(.system(size: 11.5, weight: .semibold))
+                            .foregroundColor(.black.opacity(0.55)).frame(width: 20, height: 22).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).help(L("Zettel löschen"))
                 }
             }
-            if paperSwitch {
-                Divider().frame(height: 14)
-                Button { paper.toggle() } label: {
-                    RoundedRectangle(cornerRadius: 3).fill(Palette.paperColor(note.color))
-                        .overlay(RoundedRectangle(cornerRadius: 3).stroke(Color.black.opacity(paper ? 0.7 : 0.3), lineWidth: paper ? 1.6 : 0.8))
-                        .frame(width: 14, height: 14)
-                }
-                .buttonStyle(.plain).help(L("Papierfarbe"))
-                Button { Desktop.shared.delete(note) } label: {
-                    Image(systemName: "trash").font(.system(size: 11.5, weight: .semibold))
-                        .foregroundColor(.black.opacity(0.55)).frame(width: 20, height: 22).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain).help(L("Zettel löschen"))
+            .frame(height: 30)
+
+            Rectangle().fill(Color.black.opacity(0.07)).frame(height: 1).padding(.horizontal, 4)
+
+            // Zeile 2: Optionen des Werkzeugs
+            HStack(spacing: 4) {
+                if note.tool == .text { textOptions } else { penOptions }
             }
+            .frame(height: 30)
         }
-        .padding(.horizontal, 6)
-        .frame(height: 30)
+        .padding(.horizontal, 6).padding(.vertical, 2)
         .fixedSize()
-        .background(Capsule().fill(Color.white.opacity(0.94)).shadow(color: .black.opacity(0.22), radius: 3, y: 1))
+        .background(RoundedRectangle(cornerRadius: 15).fill(Color.white.opacity(0.95)).shadow(color: .black.opacity(0.22), radius: 3, y: 1))
+        .frame(height: Self.height)
         .environment(\.colorScheme, .light)
+    }
+
+    @ViewBuilder private var textOptions: some View {
+        icon("textformat.size.smaller", on: false, help: L("Schrift kleiner")) { note.changeFontSize(by: -1) }
+        Text("\(Int(note.fontSize.rounded()))")
+            .font(.system(size: 11, weight: .semibold).monospacedDigit()).foregroundColor(.black.opacity(0.6))
+            .frame(width: 20)
+            .help(L("Schriftgröße – ohne Markierung für den ganzen Zettel"))
+        icon("textformat.size.larger", on: false, help: L("Schrift größer")) { note.changeFontSize(by: 1) }
+        Divider().frame(height: 14).padding(.horizontal, 3)
+        icon("bold", on: note.bold, help: L("Fett") + " (⌘B)") { note.toggle(.bold) }
+        icon("italic", on: note.italic, help: L("Kursiv") + " (⌘I)") { note.toggle(.italic) }
+        icon("underline", on: note.underline, help: L("Unterstrichen") + " (⌘U)") { note.toggle(.underline) }
+        icon("strikethrough", on: note.strike, help: L("Durchgestrichen")) { note.toggle(.strike) }
+    }
+
+    @ViewBuilder private var penOptions: some View {
+        icon("arrow.uturn.backward", on: false, help: L("Rückgängig"), dim: !note.canUndo) { note.undoInk() }
+        Divider().frame(height: 14).padding(.horizontal, 3)
+        ForEach(PenWidth.all, id: \.self) { w in
+            Button { note.penWidth = w; note.brush = .pen } label: {
+                Circle().fill(Palette.inkColor(note.ink)).frame(width: w * 2.2 + 2, height: w * 2.2 + 2)
+                    .frame(width: 22, height: 22)
+                    .background(RoundedRectangle(cornerRadius: 5).fill(Color.black.opacity(note.brush == .pen && note.penWidth == w ? 0.13 : 0)))
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).help(L("Strichstärke"))
+        }
+        icon("eraser", on: note.brush == .eraser, help: L("Radierer")) { note.brush = note.brush == .eraser ? .pen : .eraser }
+        Divider().frame(height: 14).padding(.horizontal, 3)
+        ForEach(Stamps.all, id: \.self) { st in
+            Button { note.brush = note.brush == .stamp(st) ? .pen : .stamp(st) } label: {
+                Text(st).font(.system(size: 13))
+                    .frame(width: 24, height: 22)
+                    .background(RoundedRectangle(cornerRadius: 5).fill(Color.black.opacity(note.brush == .stamp(st) ? 0.13 : 0)))
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).help(L("Stempel – auf den Zettel klicken"))
+        }
+    }
+
+    private func icon(_ name: String, on: Bool, help: String, dim: Bool = false, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: name).font(.system(size: 11, weight: .semibold))
+                .foregroundColor(.black.opacity(dim ? 0.22 : (on ? 0.9 : 0.55)))
+                .frame(width: 22, height: 22)
+                .background(RoundedRectangle(cornerRadius: 5).fill(Color.black.opacity(on ? 0.13 : 0)))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).help(help)
     }
 
     private func seg(_ tool: Tool, _ icon: String, _ colorIndex: Int, _ help: String) -> some View {
         let on = note.tool == tool
-        return Button { note.tool = tool; paper = false } label: {
+        return Button { note.tool = tool; paper = false; if tool == .pen, note.brush == .eraser { note.brush = .pen } } label: {
             VStack(spacing: 1.5) {
                 Image(systemName: icon).font(.system(size: 12, weight: .semibold))
                     .foregroundColor(on ? .black.opacity(0.85) : .black.opacity(0.4))
@@ -524,17 +629,6 @@ struct ToolTray: View {
             .frame(width: 28, height: 22)
             .background(Capsule().fill(on ? Color.white : .clear).shadow(color: .black.opacity(on ? 0.2 : 0), radius: 1, y: 0.5))
             .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain).help(help)
-    }
-
-    private func style(_ icon: String, _ on: Bool, _ s: TextStyle, _ help: String) -> some View {
-        Button { note.toggle(s) } label: {
-            Image(systemName: icon).font(.system(size: 11, weight: .semibold))
-                .foregroundColor(.black.opacity(on ? 0.9 : 0.5))
-                .frame(width: 21, height: 22)
-                .background(RoundedRectangle(cornerRadius: 5).fill(Color.black.opacity(on ? 0.13 : 0)))
-                .contentShape(Rectangle())
         }
         .buttonStyle(.plain).help(help)
     }

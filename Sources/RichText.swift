@@ -19,6 +19,10 @@ extension Note {
         (editor as? RichTextView)?.toggle(style)
     }
 
+    func changeFontSize(by step: Int) {
+        (editor as? RichTextView)?.changeFontSize(by: step)
+    }
+
     func setTextColor(_ i: Int) {
         textColor = i
         (editor as? RichTextView)?.setColor(i)
@@ -89,6 +93,22 @@ final class RichTextView: NSTextView {
         apply { Self.set(s, on, &$0) }
     }
 
+    static let sizes: [CGFloat] = [11, 13, 15, 17, 20, 24, 28, 34]
+
+    /// Größer/kleiner: für die Auswahl – ohne Auswahl für den ganzen Zettel (damit mehr draufpasst).
+    func changeFontSize(by step: Int) {
+        func next(_ f: NSFont) -> NSFont {
+            let sizes = Self.sizes
+            let i = sizes.firstIndex { $0 >= f.pointSize - 0.1 } ?? sizes.count - 1
+            return f.withSize(sizes[max(0, min(sizes.count - 1, i + step))])
+        }
+        let r = selectedRange()
+        let whole = r.length == 0
+        if whole { setSelectedRange(NSRange(location: 0, length: textStorage?.length ?? 0)) }
+        apply { a in a[.font] = next((a[.font] as? NSFont) ?? NoteFont.ns) }
+        if whole { setSelectedRange(r) }
+    }
+
     func setColor(_ i: Int) {
         let c = Palette.inkNSColor(i)
         apply { $0[.foregroundColor] = c }
@@ -103,6 +123,8 @@ final class RichTextView: NSTextView {
         if (note.bold, note.italic, note.underline, note.strike) != state {
             (note.bold, note.italic, note.underline, note.strike) = state
         }
+        let size = (a[.font] as? NSFont)?.pointSize ?? NoteFont.size
+        if note.fontSize != size { note.fontSize = size }
         if let c = (a[.foregroundColor] as? NSColor)?.usingColorSpace(.sRGB) {
             insertionPointColor = c
             let i = Palette.ink.firstIndex { p in
