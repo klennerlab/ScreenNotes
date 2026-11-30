@@ -10,7 +10,9 @@
 - **100 % local:** no account, no cloud, no tracking. Everything is stored in one small JSON file on your Mac.
 - **Feels like paper:** every note is a little crooked, with wavy edges, a lifted corner and paper grain. It straightens up while you write on it.
 - **8 paper colours:** yellow, orange, pink, purple, blue, mint, green and cream.
-- **Formatting:** 5 text colours plus bold, italic, underline and strikethrough – per word, not per note.
+- **Formatting:** 5 text colours, text size, bold, italic, underline and strikethrough – per word, not per note.
+- **To-do lists & bullets:** tick boxes off with a click; Enter continues the list.
+- **Drawing tools:** 3 stroke widths, eraser, undo and stamps (✅ ❗️ 😊 ⭐️ ❤️).
 - **Names:** give a note a name; it shows on the glue strip. Unnamed notes show their date.
 - **Magnifier:** click a note in the shelf to zoom it up and edit it big.
 - **English & Deutsch:** chosen on first launch, switchable any time.
@@ -35,7 +37,7 @@ Requires macOS 13 Ventura or later. Works on Apple Silicon and Intel.
 | Tear off a note | Grab the pad by the glue strip at the top and drag it anywhere. You can also press the button or **⌘↩**. |
 | Move a note | Drag the glue strip at the top. |
 | Write | Click the note and start writing – the tool you used last is still active. |
-| Tools & colours | Click **Aa** (type) or ✎ (draw) on the note's strip to open the toolbar with colours and B / I / U / S. |
+| Tools & colours | Click **Aa** (type) or ✎ (draw) on the note's strip to open the toolbar: colours on top, text size, B / I / U / S and lists (or stroke width, eraser and stamps) below. |
 | Resize | Use the bottom-right corner. |
 | Pin on top | Click 📌. The note then stays above all windows. |
 | Collect | Click ⤓ on the note, or use **Collect** in the pad window. |
@@ -54,7 +56,7 @@ You only need the Xcode Command Line Tools (`xcode-select --install`):
 ./build.sh install   # also copies it to /Applications and launches it
 ```
 
-The code is about 2,000 lines of Swift in `Sources/`, written with SwiftUI and AppKit and with no dependencies.
+The code is about 2,700 lines of Swift in `Sources/`, written with SwiftUI and AppKit and with no dependencies.
 
 ## Roadmap
 
@@ -72,7 +74,9 @@ The code is about 2,000 lines of Swift in `Sources/`, written with SwiftUI and A
 - **100 % lokal:** kein Konto, keine Cloud, kein Tracking. Alles liegt in einer kleinen JSON-Datei auf deinem Mac.
 - **Wie echtes Papier:** jeder Zettel ist leicht schief, mit welligen Kanten, angehobener Ecke und Papierkörnung. Beim Schreiben richtet er sich auf.
 - **8 Papierfarben:** Gelb, Orange, Rosa, Lila, Blau, Mint, Grün und Creme.
-- **Formatieren:** 5 Schriftfarben sowie fett, kursiv, unterstrichen und durchgestrichen – pro Wort, nicht pro Zettel.
+- **Formatieren:** 5 Schriftfarben, Schriftgröße, fett, kursiv, unterstrichen und durchgestrichen – pro Wort, nicht pro Zettel.
+- **To-do-Listen & Aufzählungen:** Kästchen per Klick abhaken; Enter setzt die Liste fort.
+- **Zeichenwerkzeuge:** 3 Strichstärken, Radierer, Rückgängig und Stempel (✅ ❗️ 😊 ⭐️ ❤️).
 - **Namen:** Zettel lassen sich benennen, der Name steht auf dem Klebestreifen. Ohne Namen zeigt der Zettel sein Datum.
 - **Lupe:** Klick auf einen Zettel in der Ablage holt ihn groß heraus zum Bearbeiten.
 - **Deutsch & English:** Auswahl beim ersten Start, jederzeit umschaltbar.
@@ -91,7 +95,7 @@ The code is about 2,000 lines of Swift in `Sources/`, written with SwiftUI and A
 - **Abreißen:** den Block oben am Klebestreifen anfassen und wegziehen, oder auf den Knopf klicken bzw. **⌘↩** drücken.
 - **Verschieben:** am Klebestreifen ziehen.
 - **Schreiben:** auf den Zettel klicken und loslegen – das zuletzt benutzte Werkzeug ist aktiv.
-- **Werkzeuge & Farben:** oben am Zettel auf **Aa** (tippen) oder ✎ (malen) klicken – dann öffnet sich die Leiste mit Farben und B / I / U / S. Ganz rechts: löschen.
+- **Werkzeuge & Farben:** oben am Zettel auf **Aa** (tippen) oder ✎ (malen) klicken – dann öffnet sich die Leiste: oben Farben und Löschen, darunter Schriftgröße, B / I / U / S und Listen (bzw. Strichstärke, Radierer und Stempel).
 - **Größe ändern:** an der Ecke unten rechts ziehen.
 - **📌:** vorne anpinnen. **⤓:** einsammeln.
 - **Rechtsklick:** Ordner oder Farbe ändern, neu zerknittern oder löschen.
