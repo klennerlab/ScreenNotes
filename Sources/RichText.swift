@@ -5,6 +5,12 @@ import SwiftUI
 
 enum TextStyle { case bold, italic, underline, strike }
 
+/// Zeilenarten: To-do (abhakbar) oder Aufzählung – als Zeichen am Zeilenanfang, damit sie überall gleich aussehen.
+enum LineKind {
+    case todo, bullet
+    static let open = "☐ ", done = "☑ ", dot = "• "
+}
+
 extension Note {
     static func baseAttributes(color: Int) -> [NSAttributedString.Key: Any] {
         [.font: NoteFont.ns, .foregroundColor: Palette.inkNSColor(color)]
@@ -23,6 +29,10 @@ extension Note {
         (editor as? RichTextView)?.changeFontSize(by: step)
     }
 
+    func toggleLines(_ kind: LineKind) {
+        (editor as? RichTextView)?.toggleLines(kind)
+    }
+
     func setTextColor(_ i: Int) {
         textColor = i
         (editor as? RichTextView)?.setColor(i)
@@ -36,6 +46,123 @@ final class RichTextView: NSTextView {
         let ok = super.becomeFirstResponder()
         if ok { note?.editor = self; syncState() }
         return ok
+    }
+
+    // MARK: To-dos & Aufzählungen
+
+    private var ns: NSString { (textStorage?.string ?? "") as NSString }
+
+    /// Vorhandenes Zeilenzeichen am Zeilenanfang `s`.
+    private func linePrefix(at s: Int) -> String? {
+        for p in [LineKind.open, LineKind.done, LineKind.dot] {
+            let n = (p as NSString).length
+            if s + n <= ns.length, ns.substring(with: NSRange(location: s, length: n)) == p { return p }
+        }
+        return nil
+    }
+
+    private func prefixAttributes(at s: Int) -> [NSAttributedString.Key: Any] {
+        let off = (linePrefix(at: s) as NSString?)?.length ?? 0 // Stil der Schrift dahinter, nicht des alten Kästchens
+        var a = (s + off < ns.length ? textStorage?.attributes(at: s + off, effectiveRange: nil) : nil) ?? typingAttributes
+        a[.strikethroughStyle] = nil; a[.underlineStyle] = nil
+        return a
+    }
+
+    /// Kästchen/Punkt etwas größer setzen, damit sie neben der Handschrift gut sichtbar sind.
+    private func styleMarker(at i: Int) {
+        guard i < ns.length, let ts = textStorage else { return }
+        let size = ((i + 2 < ns.length ? ts.attribute(.font, at: i + 2, effectiveRange: nil) : nil) as? NSFont)?.pointSize
+            ?? ((typingAttributes[.font] as? NSFont)?.pointSize ?? NoteFont.size)
+        ts.addAttribute(.font, value: NSFont.systemFont(ofSize: size * 1.15, weight: .light), range: NSRange(location: i, length: 1))
+    }
+
+    private func replace(_ r: NSRange, with s: String, attributes: [NSAttributedString.Key: Any]) {
+        guard shouldChangeText(in: r, replacementString: s) else { return }
+        textStorage?.replaceCharacters(in: r, with: NSAttributedString(string: s, attributes: attributes))
+        didChangeText()
+    }
+
+    /// Ausgewählte Zeilen (oder die aktuelle) zu To-dos/Aufzählung machen – oder wieder zurück.
+    func toggleLines(_ kind: LineKind) {
+        let sel = selectedRange()
+        let para = ns.paragraphRange(for: sel)
+        var starts = [para.location], loc = para.location
+        while true {
+            let next = NSMaxRange(ns.paragraphRange(for: NSRange(location: loc, length: 0)))
+            if next <= loc || next >= NSMaxRange(para) { break }
+            starts.append(next); loc = next
+        }
+        let mine = kind == .todo ? [LineKind.open, LineKind.done] : [LineKind.dot]
+        let allMine = starts.allSatisfy { linePrefix(at: $0).map(mine.contains) ?? false }
+        let new = allMine ? "" : (kind == .todo ? LineKind.open : LineKind.dot)
+        var shift = 0
+        breakUndoCoalescing()
+        for s in starts.reversed() {
+            let old = linePrefix(at: s) ?? ""
+            if old == new || (!allMine && mine.contains(old)) { continue }
+            let attrs = prefixAttributes(at: s)
+            if old == LineKind.done { // abgehakt → Durchstreichung der Zeile wieder entfernen
+                let line = ns.paragraphRange(for: NSRange(location: s, length: 0))
+                textStorage?.removeAttribute(.strikethroughStyle, range: line)
+            }
+            replace(NSRange(location: s, length: (old as NSString).length), with: new, attributes: attrs)
+            if !new.isEmpty { styleMarker(at: s) }
+            if s <= sel.location { shift += (new as NSString).length - (old as NSString).length }
+        }
+        setSelectedRange(NSRange(location: max(0, min(ns.length, sel.location + shift)), length: 0))
+        syncState()
+    }
+
+    /// Kästchen abhaken: ☐ ↔ ☑, der Rest der Zeile wird durchgestrichen.
+    func toggleCheck(at i: Int) {
+        let checked = ns.substring(with: NSRange(location: i, length: 1)) == "☐"
+        let line = ns.paragraphRange(for: NSRange(location: i, length: 0))
+        var end = NSMaxRange(line)
+        if end > i, end <= ns.length, end > 0, ns.character(at: end - 1) == 10 { end -= 1 }
+        guard let ts = textStorage, shouldChangeText(in: NSRange(location: i, length: end - i), replacementString: nil) else { return }
+        ts.beginEditing()
+        ts.replaceCharacters(in: NSRange(location: i, length: 1), with: checked ? "☑" : "☐")
+        let rest = NSRange(location: i + 2, length: max(0, end - i - 2))
+        if rest.length > 0 {
+            if checked { ts.addAttribute(.strikethroughStyle, value: NSUnderlineStyle.single.rawValue, range: rest) }
+            else { ts.removeAttribute(.strikethroughStyle, range: rest) }
+        }
+        ts.endEditing()
+        didChangeText()
+    }
+
+    override func mouseDown(with e: NSEvent) {
+        let i = characterIndexForInsertion(at: convert(e.locationInWindow, from: nil))
+        for idx in [i, i - 1] where idx >= 0 && idx < ns.length {
+            let c = ns.substring(with: NSRange(location: idx, length: 1))
+            if (c == "☐" || c == "☑") && (idx == 0 || ns.character(at: idx - 1) == 10) { toggleCheck(at: idx); return }
+        }
+        super.mouseDown(with: e)
+    }
+
+    /// Enter in einer Liste: nächste Zeile bekommt wieder ein Kästchen/einen Punkt; Enter auf leerer Zeile beendet die Liste.
+    func continueList() -> Bool {
+        let r = selectedRange()
+        let line = ns.paragraphRange(for: NSRange(location: r.location, length: 0))
+        guard let pre = linePrefix(at: line.location) else { return false }
+        let n = (pre as NSString).length
+        var end = NSMaxRange(line)
+        if end > line.location, ns.character(at: end - 1) == 10 { end -= 1 }
+        let body = ns.substring(with: NSRange(location: line.location + n, length: max(0, end - line.location - n)))
+        if body.trimmingCharacters(in: .whitespaces).isEmpty {
+            replace(NSRange(location: line.location, length: n), with: "", attributes: typingAttributes)
+            return true
+        }
+        var t = typingAttributes
+        t[.strikethroughStyle] = nil
+        typingAttributes = t
+        insertText("\n" + (pre == LineKind.done ? LineKind.open : pre), replacementRange: r)
+        styleMarker(at: selectedRange().location - n)
+        if let f = textStorage?.attribute(.font, at: max(0, selectedRange().location - 1), effectiveRange: nil) { // Schrift nach dem Kästchen wie im Text
+            var t = typingAttributes; t[.font] = (line.location + n < ns.length ? textStorage?.attribute(.font, at: line.location + n, effectiveRange: nil) : nil) ?? f
+            typingAttributes = t
+        }
+        return true
     }
 
     /// Eingefügtes übernimmt die Zettel-Schrift statt fremder Formatierung.
@@ -189,6 +316,11 @@ struct NoteTextView: NSViewRepresentable {
             guard let tv = n.object as? NSTextView else { return }
             note.rich = NSAttributedString(attributedString: tv.attributedString())
         }
+        func textView(_ tv: NSTextView, doCommandBy sel: Selector) -> Bool {
+            guard sel == #selector(NSResponder.insertNewline(_:)), let rt = tv as? RichTextView else { return false }
+            return rt.continueList()
+        }
+
         func textViewDidChangeSelection(_ n: Notification) {
             (n.object as? RichTextView)?.syncState()
         }

@@ -580,6 +580,9 @@ struct ToolTray: View {
         icon("italic", on: note.italic, help: L("Kursiv") + " (⌘I)") { note.toggle(.italic) }
         icon("underline", on: note.underline, help: L("Unterstrichen") + " (⌘U)") { note.toggle(.underline) }
         icon("strikethrough", on: note.strike, help: L("Durchgestrichen")) { note.toggle(.strike) }
+        Divider().frame(height: 14).padding(.horizontal, 3)
+        icon("checklist", on: false, help: L("To-do-Liste – Kästchen zum Abhaken")) { note.toggleLines(.todo) }
+        icon("list.bullet", on: false, help: L("Aufzählung")) { note.toggleLines(.bullet) }
     }
 
     @ViewBuilder private var penOptions: some View {

@@ -82,6 +82,8 @@ private let english: [String: String] = [
     "Klicken zum Umbenennen": "Click to rename",
     "Schrift kleiner": "Smaller text", "Schrift größer": "Larger text",
     "Schriftgröße – ohne Markierung für den ganzen Zettel": "Text size – without a selection it applies to the whole note",
+    "To-do-Liste – Kästchen zum Abhaken": "To-do list – boxes to tick off",
+    "Aufzählung": "Bullet list",
     "Rückgängig": "Undo", "Strichstärke": "Stroke width", "Radierer": "Eraser",
     "Stempel – auf den Zettel klicken": "Stamp – click on the note",
     "Da steht noch mehr – scrollen oder Zettel größer ziehen": "There's more – scroll or make the note bigger",
