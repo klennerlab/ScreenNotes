@@ -25,8 +25,7 @@
 
 1. Download **`ScreenNotes.zip`** from [Releases](https://github.com/klennerlab/ScreenNotes/releases/latest) and unzip it.
 2. Drag `ScreenNotes.app` into **Applications**.
-3. The first time you open it, macOS will warn you because the app isn't notarized by Apple yet. Click *Done*, then go to **System Settings → Privacy & Security → "Open Anyway"**.
-   (Or in Terminal: `xattr -dr com.apple.quarantine /Applications/ScreenNotes.app`)
+3. Open it. The app is signed and notarized by Apple, so there is no security warning.
 
 Requires macOS 13 Ventura or later. Works on Apple Silicon and Intel.
 
@@ -61,7 +60,6 @@ The code is about 2,700 lines of Swift in `Sources/`, written with SwiftUI and A
 ## Roadmap
 
 - iPad app with Apple Pencil (PencilKit)
-- Notarized build (no Gatekeeper warning)
 - Optional iCloud sync between Mac and iPad
 
 ---
@@ -88,7 +86,7 @@ The code is about 2,700 lines of Swift in `Sources/`, written with SwiftUI and A
 
 1. **`ScreenNotes.zip`** unter [Releases](https://github.com/klennerlab/ScreenNotes/releases/latest) laden und entpacken.
 2. `ScreenNotes.app` in den Ordner **Programme** ziehen.
-3. Beim ersten Öffnen warnt macOS, weil die App noch nicht von Apple notarisiert ist. Klick auf *Fertig*, dann unter **Systemeinstellungen → Datenschutz & Sicherheit → „Dennoch öffnen“**.
+3. Öffnen. Die App ist von Apple signiert und notarisiert, es kommt keine Sicherheitswarnung.
 
 ### Bedienung
 
