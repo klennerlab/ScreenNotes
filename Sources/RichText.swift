@@ -61,8 +61,15 @@ final class RichTextView: NSTextView {
         return nil
     }
 
+    /// Länge aller Zeilenzeichen hintereinander (repariert doppelte Kästchen).
+    private func prefixLength(at s: Int) -> Int {
+        var n = 0
+        while let p = linePrefix(at: s + n) { n += (p as NSString).length }
+        return n
+    }
+
     private func prefixAttributes(at s: Int) -> [NSAttributedString.Key: Any] {
-        let off = (linePrefix(at: s) as NSString?)?.length ?? 0 // Stil der Schrift dahinter, nicht des alten Kästchens
+        let off = prefixLength(at: s) // Stil der Schrift dahinter, nicht des alten Kästchens
         var a = (s + off < ns.length ? textStorage?.attributes(at: s + off, effectiveRange: nil) : nil) ?? typingAttributes
         a[.strikethroughStyle] = nil; a[.underlineStyle] = nil
         return a
@@ -99,15 +106,17 @@ final class RichTextView: NSTextView {
         breakUndoCoalescing()
         for s in starts.reversed() {
             let old = linePrefix(at: s) ?? ""
-            if old == new || (!allMine && mine.contains(old)) { continue }
+            let oldLen = prefixLength(at: s)
+            let single = oldLen == (old as NSString).length
+            if single, old == new || (!allMine && mine.contains(old)) { continue }
             let attrs = prefixAttributes(at: s)
-            if old == LineKind.done { // abgehakt → Durchstreichung der Zeile wieder entfernen
+            if old == LineKind.done || !single { // abgehakt → Durchstreichung der Zeile wieder entfernen
                 let line = ns.paragraphRange(for: NSRange(location: s, length: 0))
                 textStorage?.removeAttribute(.strikethroughStyle, range: line)
             }
-            replace(NSRange(location: s, length: (old as NSString).length), with: new, attributes: attrs)
+            replace(NSRange(location: s, length: oldLen), with: new, attributes: attrs)
             if !new.isEmpty { styleMarker(at: s) }
-            if s <= sel.location { shift += (new as NSString).length - (old as NSString).length }
+            if s <= sel.location { shift += (new as NSString).length - oldLen }
         }
         setSelectedRange(NSRange(location: max(0, min(ns.length, sel.location + shift)), length: 0))
         syncState()
@@ -133,7 +142,7 @@ final class RichTextView: NSTextView {
 
     override func mouseDown(with e: NSEvent) {
         let i = characterIndexForInsertion(at: convert(e.locationInWindow, from: nil))
-        for idx in [i, i - 1] where idx >= 0 && idx < ns.length {
+        for idx in [i, i - 1, i - 2] where idx >= 0 && idx < ns.length {
             let c = ns.substring(with: NSRange(location: idx, length: 1))
             if (c == "☐" || c == "☑") && (idx == 0 || ns.character(at: idx - 1) == 10) { toggleCheck(at: idx); return }
         }
@@ -146,6 +155,11 @@ final class RichTextView: NSTextView {
         let line = ns.paragraphRange(for: NSRange(location: r.location, length: 0))
         guard let pre = linePrefix(at: line.location) else { return false }
         let n = (pre as NSString).length
+        if r.location < line.location + n { // Cursor vor/im Kästchen: einfach eine Leerzeile davor
+            setSelectedRange(NSRange(location: line.location, length: 0))
+            insertText("\n", replacementRange: NSRange(location: line.location, length: 0))
+            return true
+        }
         var end = NSMaxRange(line)
         if end > line.location, ns.character(at: end - 1) == 10 { end -= 1 }
         let body = ns.substring(with: NSRange(location: line.location + n, length: max(0, end - line.location - n)))
@@ -156,7 +170,9 @@ final class RichTextView: NSTextView {
         var t = typingAttributes
         t[.strikethroughStyle] = nil
         typingAttributes = t
-        insertText("\n" + (pre == LineKind.done ? LineKind.open : pre), replacementRange: r)
+        // Am Zeilenende beginnt ein neues, offenes To-do; mitten in der Zeile behält der abgetrennte Teil seinen Zustand
+        let atEnd = NSMaxRange(r) >= end
+        insertText("\n" + (pre == LineKind.done && atEnd ? LineKind.open : pre), replacementRange: r)
         styleMarker(at: selectedRange().location - n)
         if let f = textStorage?.attribute(.font, at: max(0, selectedRange().location - 1), effectiveRange: nil) { // Schrift nach dem Kästchen wie im Text
             var t = typingAttributes; t[.font] = (line.location + n < ns.length ? textStorage?.attribute(.font, at: line.location + n, effectiveRange: nil) : nil) ?? f
