@@ -3,3 +3,5 @@ build/
 *.swp
 .build/
 .swiftpm/
+.claude/
+skills-lock.json
