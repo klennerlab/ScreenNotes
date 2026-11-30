@@ -11,6 +11,48 @@ enum LineKind {
     static let open = "☐ ", done = "☑ ", dot = "• "
 }
 
+/// Einrückung für Listenzeilen: etwas nach rechts versetzt, umbrochene Zeilen stehen bündig unter dem Text.
+enum ListStyle {
+    static let indent: CGFloat = 10
+
+    static func prefixLength(_ ns: NSString, at s: Int) -> Int {
+        var n = 0
+        outer: while true {
+            for p in [LineKind.open, LineKind.done, LineKind.dot] {
+                let l = (p as NSString).length
+                if s + n + l <= ns.length, ns.substring(with: NSRange(location: s + n, length: l)) == p { n += l; continue outer }
+            }
+            return n
+        }
+    }
+
+    static func paragraphStyle(_ text: NSAttributedString, lineStart s: Int) -> NSParagraphStyle {
+        let ps = NSMutableParagraphStyle()
+        let n = prefixLength(text.string as NSString, at: s)
+        if n > 0 {
+            ps.firstLineHeadIndent = indent
+            ps.headIndent = indent + text.attributedSubstring(from: NSRange(location: s, length: n)).size().width
+        }
+        return ps
+    }
+
+    /// Alle Zeilen passend einrücken (z. B. für Zettel aus älteren Versionen).
+    static func normalized(_ text: NSAttributedString) -> NSAttributedString {
+        let ns = text.string as NSString
+        guard ns.contains("☐") || ns.contains("☑") || ns.contains("•") else { return text }
+        let m = NSMutableAttributedString(attributedString: text)
+        var loc = 0
+        while loc < ns.length {
+            let line = ns.paragraphRange(for: NSRange(location: loc, length: 0))
+            if prefixLength(ns, at: line.location) > 0 {
+                m.addAttribute(.paragraphStyle, value: paragraphStyle(m, lineStart: line.location), range: line)
+            }
+            loc = max(NSMaxRange(line), loc + 1)
+        }
+        return m
+    }
+}
+
 extension Note {
     static func baseAttributes(color: Int) -> [NSAttributedString.Key: Any] {
         [.font: NoteFont.ns, .foregroundColor: Palette.inkNSColor(color)]
@@ -80,7 +122,21 @@ final class RichTextView: NSTextView {
         guard i < ns.length, let ts = textStorage else { return }
         let size = ((i + 2 < ns.length ? ts.attribute(.font, at: i + 2, effectiveRange: nil) : nil) as? NSFont)?.pointSize
             ?? ((typingAttributes[.font] as? NSFont)?.pointSize ?? NoteFont.size)
-        ts.addAttribute(.font, value: NSFont.systemFont(ofSize: size * 1.15, weight: .light), range: NSRange(location: i, length: 1))
+        let bullet = ns.character(at: i) == 0x2022
+        ts.addAttribute(.font, value: NSFont.systemFont(ofSize: size * (bullet ? 1.3 : 1.15), weight: bullet ? .heavy : .light),
+                        range: NSRange(location: i, length: 1))
+        styleLine(at: i)
+    }
+
+    /// Einrückung der Zeile an ihr Zeilenzeichen anpassen (oder entfernen).
+    private func styleLine(at s: Int) {
+        guard let ts = textStorage, s <= ns.length else { return }
+        let line = ns.paragraphRange(for: NSRange(location: s, length: 0))
+        let ps = ListStyle.paragraphStyle(ts, lineStart: line.location)
+        if line.length > 0 { ts.addAttribute(.paragraphStyle, value: ps, range: line) }
+        var t = typingAttributes
+        t[.paragraphStyle] = ps
+        typingAttributes = t
     }
 
     private func replace(_ r: NSRange, with s: String, attributes: [NSAttributedString.Key: Any]) {
@@ -115,7 +171,7 @@ final class RichTextView: NSTextView {
                 textStorage?.removeAttribute(.strikethroughStyle, range: line)
             }
             replace(NSRange(location: s, length: oldLen), with: new, attributes: attrs)
-            if !new.isEmpty { styleMarker(at: s) }
+            if new.isEmpty { styleLine(at: s) } else { styleMarker(at: s) }
             if s <= sel.location { shift += (new as NSString).length - oldLen }
         }
         setSelectedRange(NSRange(location: max(0, min(ns.length, sel.location + shift)), length: 0))
@@ -158,6 +214,8 @@ final class RichTextView: NSTextView {
         if r.location < line.location + n { // Cursor vor/im Kästchen: einfach eine Leerzeile davor
             setSelectedRange(NSRange(location: line.location, length: 0))
             insertText("\n", replacementRange: NSRange(location: line.location, length: 0))
+            styleLine(at: line.location) // die neue Leerzeile ist keine Listenzeile
+            setSelectedRange(NSRange(location: line.location + 1, length: 0))
             return true
         }
         var end = NSMaxRange(line)
@@ -165,6 +223,7 @@ final class RichTextView: NSTextView {
         let body = ns.substring(with: NSRange(location: line.location + n, length: max(0, end - line.location - n)))
         if body.trimmingCharacters(in: .whitespaces).isEmpty {
             replace(NSRange(location: line.location, length: n), with: "", attributes: typingAttributes)
+            styleLine(at: line.location)
             return true
         }
         var t = typingAttributes

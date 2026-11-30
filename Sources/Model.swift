@@ -152,7 +152,7 @@ final class Note: ObservableObject, Identifiable {
 
     init(data d: NoteData) {
         id = d.id; created = d.created; folderID = d.folderID; color = d.color
-        rich = d.rtf.flatMap { NSAttributedString(rtf: $0, documentAttributes: nil) } ?? Note.plain(d.text, color: d.textColor ?? 0)
+        rich = ListStyle.normalized(d.rtf.flatMap { NSAttributedString(rtf: $0, documentAttributes: nil) } ?? Note.plain(d.text, color: d.textColor ?? 0))
         strokes = d.strokes; onDesktop = d.onDesktop; pinned = d.pinned; frame = d.frame
         rotation = d.rotation; seed = d.seed; textColor = d.textColor ?? 0
         tool = d.tool == 1 ? .pen : .text; ink = d.ink ?? 0; title = d.title ?? ""; penWidth = CGFloat(d.penWidth ?? 2.3)
