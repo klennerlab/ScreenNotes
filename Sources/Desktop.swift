@@ -54,7 +54,7 @@ final class NoteWindow: NSWindow, NSWindowDelegate {
 
     func applyLevel() {
         let target: NSWindow.Level = dragging ? .popUpMenu : (note.pinned ? .floating : NoteWindow.desktopLevel)
-        if level != target { level = target; tray?.level = target }
+        if level != target { level = target }
     }
 
     // MARK: Werkzeugleiste – nur auf Wunsch (Klick auf Aa oder Stift)
@@ -64,15 +64,14 @@ final class NoteWindow: NSWindow, NSWindowDelegate {
     func showTray() {
         guard tray == nil else { return }
         let t = TrayPanel(note: note)
-        t.level = level
+        t.level = .popUpMenu // immer ganz oben – auch über angepinnten Zetteln und anderen Fenstern
         tray = t
         placeTray()
-        addChildWindow(t, ordered: .above)
+        t.orderFrontRegardless()
     }
 
     func hideTray() {
         guard let t = tray else { return }
-        removeChildWindow(t)
         t.orderOut(nil)
         tray = nil
     }
