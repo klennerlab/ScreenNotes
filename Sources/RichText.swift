@@ -338,6 +338,15 @@ final class RichTextView: NSTextView {
     }
 }
 
+/// Lässt den Text nie seitlich wegrutschen (wichtig in der vergrößerten Ansicht).
+final class PinnedClipView: NSClipView {
+    override func constrainBoundsRect(_ proposed: NSRect) -> NSRect {
+        var r = super.constrainBoundsRect(proposed)
+        r.origin.x = 0
+        return r
+    }
+}
+
 struct NoteTextView: NSViewRepresentable {
     @ObservedObject var note: Note
     var ident = "noteText"
@@ -351,6 +360,12 @@ struct NoteTextView: NSViewRepresentable {
         scroll.hasVerticalScroller = false
         scroll.borderType = .noBorder
         let tv = scroll.documentView as! RichTextView
+        let clip = PinnedClipView()
+        clip.drawsBackground = false
+        scroll.contentView = clip
+        scroll.documentView = tv
+        scroll.hasHorizontalScroller = false
+        scroll.horizontalScrollElasticity = .none
         _ = tv.layoutManager // klassisches Layout – stimmt mit der gezeichneten Anzeige überein
         tv.note = note
         tv.delegate = context.coordinator
@@ -371,7 +386,12 @@ struct NoteTextView: NSViewRepresentable {
         if k != 1 {
             scroll.allowsMagnification = true
             scroll.minMagnification = k; scroll.maxMagnification = k
-            scroll.magnification = k
+            // Erst vergrößern, wenn das Feld seine Größe hat – und von oben links aus, nicht um die Mitte
+            DispatchQueue.main.async {
+                scroll.setMagnification(k, centeredAt: .zero)
+                scroll.contentView.scroll(to: .zero)
+                scroll.reflectScrolledClipView(scroll.contentView)
+            }
         }
         return scroll
     }

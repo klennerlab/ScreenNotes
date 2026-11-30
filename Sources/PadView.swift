@@ -479,6 +479,11 @@ struct ZoomView: View {
               let tv = w.contentView?.firstSubview(withID: "zoomText") as? NSTextView else { return }
         w.makeFirstResponder(tv)
         tv.setSelectedRange(NSRange(location: (tv.string as NSString).length, length: 0))
+        // Ansicht beginnt oben links, auch wenn der Text länger ist als der Zettel
+        if let scroll = tv.enclosingScrollView {
+            scroll.contentView.scroll(to: .zero)
+            scroll.reflectScrolledClipView(scroll.contentView)
+        }
     }
 
     private func close(then: (() -> Void)? = nil) {
