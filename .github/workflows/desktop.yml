@@ -1,0 +1,114 @@
+# Baut ScreenNotes für Windows und Linux (Ordner desktop/) und hängt die Dateien an ein Release.
+name: Windows & Linux
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release, an das die Dateien gehängt werden (leer = nur bauen)"
+        required: false
+        default: ""
+  push:
+    branches: [main]
+    paths: ["desktop/**", ".github/workflows/desktop.yml"]
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/src-tauri
+      - run: npm ci
+      - name: Bauen (Installer)
+        run: npx tauri build
+      - name: Kurzer Starttest mit Bildschirmfoto
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath "src-tauri\target\release\screennotes.exe" -PassThru
+          Start-Sleep -Seconds 12
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
+          $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          $g = [System.Drawing.Graphics]::FromImage($bmp)
+          $g.CopyFromScreen($b.Left, $b.Top, 0, 0, $bmp.Size)
+          $bmp.Save("$PWD\windows-start.png")
+          "running: " + (-not $p.HasExited)
+          Get-Content "$env:APPDATA\com.klennerlab.screennotes\notes.json" -ErrorAction SilentlyContinue | Select-Object -First 1 | ForEach-Object { $_.Substring(0, [Math]::Min(200, $_.Length)) }
+          Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+      - name: Paket für den Microsoft Store (MSIX)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force msix\Assets | Out-Null
+          Copy-Item src-tauri\target\release\screennotes.exe msix\
+          Copy-Item store\AppxManifest.xml msix\
+          Copy-Item src-tauri\icons\StoreLogo.png, src-tauri\icons\Square150x150Logo.png, src-tauri\icons\Square44x44Logo.png msix\Assets\
+          $makeappx = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\makeappx.exe" | Sort-Object FullName -Descending | Select-Object -First 1
+          & $makeappx.FullName pack /d msix /p ScreenNotes-Store.msix /o
+          Copy-Item (Get-ChildItem src-tauri\target\release\bundle\nsis\*-setup.exe | Select-Object -First 1).FullName ScreenNotes-Windows-Setup.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: |
+            desktop/ScreenNotes-Windows-Setup.exe
+            desktop/ScreenNotes-Store.msix
+            desktop/windows-start.png
+      - name: An Release hängen
+        if: github.event_name == 'workflow_dispatch' && inputs.tag != ''
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ inputs.tag }}" ScreenNotes-Windows-Setup.exe --clobber
+
+  linux:
+    runs-on: ubuntu-22.04
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf xvfb imagemagick openbox
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/src-tauri
+      - run: npm ci
+      - name: Bauen (AppImage + deb)
+        run: npx tauri build
+      - name: Kurzer Starttest mit Bildschirmfoto
+        continue-on-error: true
+        run: |
+          xvfb-run -a -s "-screen 0 1400x900x24" bash -c 'openbox & sleep 1; WEBKIT_DISABLE_COMPOSITING_MODE=1 ./src-tauri/target/release/screennotes & sleep 12; import -window root linux-start.png; pkill screennotes || true'
+          head -c 200 ~/.local/share/com.klennerlab.screennotes/notes.json || true
+      - run: |
+          cp src-tauri/target/release/bundle/appimage/*.AppImage ScreenNotes-Linux.AppImage
+          cp src-tauri/target/release/bundle/deb/*.deb ScreenNotes-Linux.deb
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: |
+            desktop/ScreenNotes-Linux.AppImage
+            desktop/ScreenNotes-Linux.deb
+            desktop/linux-start.png
+      - name: An Release hängen
+        if: github.event_name == 'workflow_dispatch' && inputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ inputs.tag }}" ScreenNotes-Linux.AppImage ScreenNotes-Linux.deb --clobber

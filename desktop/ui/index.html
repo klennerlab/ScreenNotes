@@ -1,0 +1,30 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ScreenNotes</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="main">
+  <div class="left">
+    <div style="text-align:center"><h1 id="t-pad"></h1><div class="sub soft" id="t-sub"></div></div>
+    <div id="tray"></div>
+    <div class="pad" id="pad"><div class="sheet"></div><div class="sheet"></div><div class="sheet"></div><div class="sheet"></div></div>
+    <div class="colors" id="colors"></div>
+    <button class="tear" id="tear"></button>
+    <div class="hint soft" id="t-hint"></div>
+    <div class="count" id="count"></div>
+  </div>
+  <div class="shelf">
+    <div class="bar" id="views"></div>
+    <div class="bar folders" id="folders"></div>
+    <div class="rule"></div>
+    <div id="body" style="flex:1;min-height:0;display:flex;flex-direction:column"></div>
+    <div class="foot" id="foot"></div>
+  </div>
+  <script src="common.js"></script>
+  <script src="editor.js"></script>
+  <script src="main.js"></script>
+</body>
+</html>
