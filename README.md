@@ -1,6 +1,6 @@
 # ScreenNotes 🗒️
 
-**Post-its for your Mac's screen.** Tear a note off the pad, write on it (type or handwrite) and stick it on your desktop. When you're done, collect it into a folder and spread it out again later.
+**Post-its for your screen – Mac, Windows and Linux.** Tear a note off the pad, write on it (type or handwrite) and stick it on your desktop. When you're done, collect it into a folder and spread it out again later.
 
 *Deutsch weiter unten ⬇︎*
 
@@ -23,11 +23,14 @@
 
 ## Download
 
-1. Download **`ScreenNotes.zip`** from [Releases](https://github.com/klennerlab/ScreenNotes/releases/latest) and unzip it.
-2. Drag `ScreenNotes.app` into **Applications**.
-3. Open it. The app is signed and notarized by Apple, so there is no security warning.
+| System | Download | Size | Notes |
+|---|---|---|---|
+| **macOS** 13 or later | [ScreenNotes.zip](https://github.com/klennerlab/ScreenNotes/releases/latest/download/ScreenNotes.zip) | 1 MB | Unzip, drag into Applications, open. Signed and notarized by Apple – no warning. |
+| **Windows** 10 / 11 | [ScreenNotes-Windows-Setup.exe](https://github.com/klennerlab/ScreenNotes/releases/latest/download/ScreenNotes-Windows-Setup.exe) | 1.3 MB | Windows shows a blue "Windows protected your PC" notice: click *More info → Run anyway*. A Microsoft Store version without that notice is in preparation. |
+| **Linux** – Ubuntu, Debian, Mint | [ScreenNotes-Linux.deb](https://github.com/klennerlab/ScreenNotes/releases/latest/download/ScreenNotes-Linux.deb) | 1.7 MB | `sudo apt install ./ScreenNotes-Linux.deb` |
+| **Linux** – Fedora, openSUSE | [ScreenNotes-Linux.rpm](https://github.com/klennerlab/ScreenNotes/releases/latest/download/ScreenNotes-Linux.rpm) | 1.7 MB | `sudo dnf install ./ScreenNotes-Linux.rpm` |
 
-Requires macOS 13 Ventura or later. Works on Apple Silicon and Intel.
+The Mac app is the original. The Windows and Linux version is newer and has a few [differences](desktop/README.md#differences-from-the-mac-version).
 
 ## How to use
 
@@ -82,11 +85,16 @@ The code is about 2,700 lines of Swift in `Sources/`, written with SwiftUI and A
 - **Desktop oder vorne angepinnt:** normal liegt ein Zettel auf dem Bildschirmhintergrund hinter allen Fenstern. Mit 📌 bleibt er über allem.
 - **Ordner:** Zettel einsammeln, per Drag & Drop einsortieren und mit einem Klick wieder auf dem Desktop verteilen. Sie landen dort, wo sie vorher lagen.
 
-### Installieren
+### Download
 
-1. **`ScreenNotes.zip`** unter [Releases](https://github.com/klennerlab/ScreenNotes/releases/latest) laden und entpacken.
-2. `ScreenNotes.app` in den Ordner **Programme** ziehen.
-3. Öffnen. Die App ist von Apple signiert und notarisiert, es kommt keine Sicherheitswarnung.
+| System | Download | Größe | Hinweis |
+|---|---|---|---|
+| **macOS** ab 13 | [ScreenNotes.zip](https://github.com/klennerlab/ScreenNotes/releases/latest/download/ScreenNotes.zip) | 1 MB | Entpacken, in Programme ziehen, öffnen. Von Apple signiert und notarisiert – keine Warnung. |
+| **Windows** 10 / 11 | [ScreenNotes-Windows-Setup.exe](https://github.com/klennerlab/ScreenNotes/releases/latest/download/ScreenNotes-Windows-Setup.exe) | 1,3 MB | Windows zeigt den blauen Hinweis „Der Computer wurde durch Windows geschützt“: *Weitere Informationen → Trotzdem ausführen*. Eine Version im Microsoft Store ohne diesen Hinweis ist in Vorbereitung. |
+| **Linux** – Ubuntu, Debian, Mint | [ScreenNotes-Linux.deb](https://github.com/klennerlab/ScreenNotes/releases/latest/download/ScreenNotes-Linux.deb) | 1,7 MB | `sudo apt install ./ScreenNotes-Linux.deb` |
+| **Linux** – Fedora, openSUSE | [ScreenNotes-Linux.rpm](https://github.com/klennerlab/ScreenNotes/releases/latest/download/ScreenNotes-Linux.rpm) | 1,7 MB | `sudo dnf install ./ScreenNotes-Linux.rpm` |
+
+Die Mac-App ist das Original. Die Version für Windows und Linux ist neuer und hat ein paar [Unterschiede](desktop/README.md#differences-from-the-mac-version).
 
 ### Bedienung
 
