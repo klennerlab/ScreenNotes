@@ -82,7 +82,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf rpm xvfb imagemagick openbox
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf rpm xvfb imagemagick openbox x11-utils dbus-x11
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -96,7 +96,8 @@ jobs:
       - name: Kurzer Starttest mit Bildschirmfoto
         continue-on-error: true
         run: |
-          xvfb-run -a -s "-screen 0 1400x900x24" bash -c 'openbox & sleep 1; WEBKIT_DISABLE_COMPOSITING_MODE=1 ./src-tauri/target/release/screennotes & sleep 12; import -window root linux-start.png; pkill screennotes || true'
+          xvfb-run -a -s "-screen 0 1400x900x24" dbus-run-session -- bash -c 'openbox & sleep 1; WEBKIT_DISABLE_DMABUF_RENDERER=1 WEBKIT_DISABLE_COMPOSITING_MODE=1 LIBGL_ALWAYS_SOFTWARE=1 ./src-tauri/target/release/screennotes > app.log 2>&1 & sleep 25; xwininfo -root -tree | grep -i -E "screennotes|note" | head; import -window root linux-start.png; pkill screennotes || true'
+          tail -20 app.log || true
           head -c 200 ~/.local/share/com.klennerlab.screennotes/notes.json || true
       - run: |
           cp src-tauri/target/release/bundle/deb/*.deb ScreenNotes-Linux.deb
