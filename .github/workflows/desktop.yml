@@ -1,4 +1,5 @@
 # Baut ScreenNotes für Windows und Linux (Ordner desktop/) und hängt die Dateien an ein Release.
+# Bewusst kein AppImage: Es wäre rund 80 MB groß, .deb und .rpm bleiben bei wenigen MB.
 name: Windows & Linux
 
 on:
@@ -81,7 +82,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf xvfb imagemagick openbox
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf rpm xvfb imagemagick openbox
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -90,7 +91,7 @@ jobs:
         with:
           workspaces: desktop/src-tauri
       - run: npm ci
-      - name: Bauen (AppImage + deb)
+      - name: Bauen (deb + rpm)
         run: npx tauri build
       - name: Kurzer Starttest mit Bildschirmfoto
         continue-on-error: true
@@ -98,17 +99,18 @@ jobs:
           xvfb-run -a -s "-screen 0 1400x900x24" bash -c 'openbox & sleep 1; WEBKIT_DISABLE_COMPOSITING_MODE=1 ./src-tauri/target/release/screennotes & sleep 12; import -window root linux-start.png; pkill screennotes || true'
           head -c 200 ~/.local/share/com.klennerlab.screennotes/notes.json || true
       - run: |
-          cp src-tauri/target/release/bundle/appimage/*.AppImage ScreenNotes-Linux.AppImage
           cp src-tauri/target/release/bundle/deb/*.deb ScreenNotes-Linux.deb
+          cp src-tauri/target/release/bundle/rpm/*.rpm ScreenNotes-Linux.rpm
+          ls -l ScreenNotes-Linux.*
       - uses: actions/upload-artifact@v4
         with:
           name: linux
           path: |
-            desktop/ScreenNotes-Linux.AppImage
             desktop/ScreenNotes-Linux.deb
+            desktop/ScreenNotes-Linux.rpm
             desktop/linux-start.png
       - name: An Release hängen
         if: github.event_name == 'workflow_dispatch' && inputs.tag != ''
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "${{ inputs.tag }}" ScreenNotes-Linux.AppImage ScreenNotes-Linux.deb --clobber
+        run: gh release upload "${{ inputs.tag }}" ScreenNotes-Linux.deb ScreenNotes-Linux.rpm --clobber

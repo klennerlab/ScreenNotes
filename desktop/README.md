@@ -17,7 +17,7 @@ npx tauri build      # installer in src-tauri/target/release/bundle/
 npx tauri dev        # run while developing
 ```
 
-GitHub Actions (`.github/workflows/desktop.yml`) builds the Windows installer, the Store package (MSIX), an AppImage and a .deb on every change.
+GitHub Actions (`.github/workflows/desktop.yml`) builds the Windows installer, the Store package (MSIX), a .deb and an .rpm on every change. There is deliberately no AppImage: it would be around 80 MB, while the packages stay at a few MB.
 
 ## Differences from the Mac version
 
